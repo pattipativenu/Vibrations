@@ -511,3 +511,93 @@ def test_incomplete_or_invalid_runs_are_not_analysed(tmp_path, kind):
     json.dump(meta, open(prefix + ".json", "w"))
     with pytest.raises(tr.SensorDataError, match="not analysed"):
         tr.analyse_run(prefix)
+
+
+# ---------------------------------------------------------------------------
+# Task 4: bands and report
+# ---------------------------------------------------------------------------
+import re  # noqa: E402
+
+GRID = [float(f) for f in range(10, 301, 10)]
+
+
+def labels_from(points):
+    return {f: f in points for f in GRID}
+
+
+def test_find_band_longest_run():
+    b = tr.find_band(labels_from({50, 60, 70, 100, 110, 120, 130}), "z")
+    assert (b.f_lo, b.f_hi, b.width) == (100.0, 130.0, 30.0)
+
+
+def test_find_band_gaps_not_bridged():
+    b = tr.find_band(labels_from({60, 70, 90, 100}), "y")
+    assert (b.f_lo, b.f_hi) == (60.0, 70.0)   # tie: lower run kept
+
+
+def test_find_band_single_point_and_empty():
+    b = tr.find_band(labels_from({150}), "x")
+    assert (b.f_lo, b.f_hi, b.width) == (150.0, 150.0, 0.0)
+    assert tr.find_band(labels_from(set()), "x") is None
+
+
+def test_find_band_run_reaching_end_of_grid():
+    b = tr.find_band(labels_from({280, 290, 300}), "z")
+    assert (b.f_lo, b.f_hi) == (280.0, 300.0)
+
+
+def test_union_and_widest():
+    labels = {"x": labels_from({60, 70}), "y": labels_from(set()),
+              "z": labels_from({100, 110, 120})}
+    assert tr.union_points(labels) == [60.0, 70.0, 100.0, 110.0, 120.0]
+    bands = {ax: tr.find_band(labels[ax], ax) for ax in tr.AXES}
+    assert tr.widest_band(bands).axis == "z" and bands["y"] is None
+
+
+def _fake_run(name, amp, points_by_axis, freqs=GRID):
+    res = []
+    for f in freqs:
+        for ax in tr.AXES:
+            on = f in points_by_axis.get(ax, set())
+            res.append(tr.ToneResult(f, ax, f, 20.0 if on else 1.0, 12.0 if on else 0.0,
+                                     {2: (0.0, 0.0)}))
+    meta = {"kind": tr.KIND_OK, "volume": 100, "amplitude": amp, "sensor_fs_hz": 804.9,
+            "n": 1, "model": "Mac16,13"}
+    return tr.RunAnalysis(name, f"runs/x_{name}", meta, res)
+
+
+def test_report_bands_and_no_band():
+    rep = tr.render_report([_fake_run("a0.9", 0.9, {"z": {100, 110, 120}})])
+    assert "Axis z: 100-120 Hz, W = 20 Hz" in rep
+    assert "Axis x: no band" in rep and "Axis y: no band" in rep
+    assert tr.NONE_RESPONDS not in rep
+
+
+def test_report_nothing_responds():
+    rep = tr.render_report([_fake_run("a0.9", 0.9, {})])
+    assert tr.NONE_RESPONDS in rep and "No F_min or shift is computed" in rep
+
+
+def test_report_marks_unplayed_frequencies_unverified():
+    rep = tr.render_report([_fake_run("a0.9", 0.9, {"z": {50}}, freqs=[50.0, 100.0])])
+    line = next(l for l in rep.splitlines() if "not played in this run" in l)
+    assert "UNVERIFIED" in line and "10, 20, 30, 40, 60" in line and "Check:" in line
+
+
+def test_report_f_min_and_shift_unverified_until_computed():
+    rep = tr.render_report([_fake_run("a0.9", 0.9, {"z": {100, 110}})])
+    assert "F_min and shift s: not computed" in rep and "UNVERIFIED" in rep
+
+
+def test_report_amplitude_table():
+    rep = tr.render_report([_fake_run("a0.9", 0.9, {"z": {100}}),
+                            _fake_run("a0.3", 0.3, {})])
+    row = next(l for l in rep.splitlines() if l.startswith("| 100 |"))
+    assert "+20.0*" in row and "+19.0" in row   # z: 20.0 vs 1.0 -> diff +19.0
+    assert "diagnostic information only" in rep
+
+
+def test_report_never_uses_pass_fail_wording():
+    for runs in ([_fake_run("a0.9", 0.9, {"z": {100, 110}})], [_fake_run("a0.9", 0.9, {})]):
+        rep = tr.render_report(runs)
+        assert not re.search(r"\b(pass|passed|fail|failed|gate|verdict:)\b", rep, re.I)

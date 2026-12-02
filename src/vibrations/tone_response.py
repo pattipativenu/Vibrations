@@ -565,3 +565,177 @@ def label_responses(results: list[ToneResult],
         labels[r.axis][r.f_hz] = bool(r.snr_local_db >= m.local_db and
                                       r.snr_base_db >= m.base_db)
     return labels
+
+
+# ---------------------------------------------------------------------------
+# Task 4: bands and report (Requirements 6.8, 7, 11). Diagnostic only.
+# ---------------------------------------------------------------------------
+NO_BAND = "no band"
+NONE_RESPONDS = "no frequency visibly responds at these margins"
+FULL_GRID_HZ = tuple(float(f) for f in range(10, 301, 10))
+SENSITIVITY_MARGINS = (ReportingMargins(7.0, 3.0), ReportingMargins(13.0, 9.0))
+
+
+@dataclass(frozen=True)
+class Band:
+    axis: str
+    f_lo: float
+    f_hi: float
+    points: tuple          # the consecutive labelled grid points
+
+    @property
+    def width(self) -> float:
+        return self.f_hi - self.f_lo
+
+
+def find_band(labels_for_axis: dict[float, bool], axis: str) -> Band | None:
+    """Longest run of consecutive labelled grid points (greatest f_hi - f_lo; on a tie the
+    lower run). Consecutive means adjacent in the sorted list of played frequencies; gaps
+    are not bridged. None if nothing is labelled; no default is ever substituted.
+    """
+    best: list[float] | None = None
+    run: list[float] = []
+    for f in sorted(labels_for_axis) + [None]:
+        if f is not None and labels_for_axis[f]:
+            run.append(f)
+            continue
+        if run and (best is None or run[-1] - run[0] > best[-1] - best[0]):
+            best = run
+        run = []
+    if best is None:
+        return None
+    return Band(axis, best[0], best[-1], tuple(best))
+
+
+def union_points(labels: dict[str, dict[float, bool]]) -> list[float]:
+    return sorted({f for d in labels.values() for f, v in d.items() if v})
+
+
+def widest_band(bands: dict[str, Band | None]) -> Band | None:
+    present = [b for b in bands.values() if b is not None]
+    return max(present, key=lambda b: (b.width, -AXES.index(b.axis))) if present else None
+
+
+@dataclass(frozen=True)
+class RunAnalysis:
+    name: str              # e.g. "a0.9"
+    prefix: str
+    meta: dict
+    results: list          # list[ToneResult]
+
+
+def _band_line(b: Band | None) -> str:
+    if b is None:
+        return NO_BAND
+    pts = ", ".join(f"{p:g}" for p in b.points)
+    return f"{b.f_lo:g}-{b.f_hi:g} Hz, W = {b.width:g} Hz ({len(b.points)} points: {pts})"
+
+
+def render_report(runs: list[RunAnalysis], m: ReportingMargins = ReportingMargins()) -> str:
+    """Markdown report. Labels, bands and differences are diagnostic; none is a verdict."""
+    L: list[str] = []
+    L.append("# Tone sweep report (diagnostic only)")
+    L.append("")
+    L.append("Nothing in this report decides whether the project continues. The thin slice "
+             "with controls (silent, different sentence) is the project's only decision "
+             "test. Labels, bands and the 0.9 vs 0.3 differences are descriptions of these "
+             "runs on this one device.")
+    L.append("")
+    L.append(f"- Reporting margins (PROPOSAL): snr_local_dB >= {m.local_db:g} and "
+             f"snr_base_dB >= {m.base_db:g}. They only label rows.")
+    L.append(f"- {DETECTION_NOTE}")
+    L.append("- Analysis: regrid at measured fs; Welch nperseg 2048, noverlap 1024, Hann, "
+             "linear detrend; 9 s per tone and 14 s per baseline after 3 s trims.")
+    L.append("")
+    L.append("## Runs")
+    L.append("")
+    L.append("| Run | Artifact | kind | Volume | Amplitude | fs (Hz) | Samples | Model |")
+    L.append("|---|---|---|---|---|---|---|---|")
+    for r in runs:
+        md = r.meta
+        L.append(f"| {r.name} | `{r.prefix}` | {md['kind']} | {md['volume']} | "
+                 f"{md['amplitude']:g} | {md['sensor_fs_hz']:.2f} | {md['n']} | {md['model']} |")
+    L.append("")
+
+    all_labels = {}
+    for r in runs:
+        labels = label_responses(r.results, m)
+        all_labels[r.name] = labels
+        bands = {ax: find_band(labels[ax], ax) for ax in AXES}
+        L.append(f"## Bands, run {r.name}")
+        L.append("")
+        played = sorted({x.f_hz for x in r.results})
+        unplayed = [f for f in FULL_GRID_HZ if f not in played]
+        if not any(bands.values()):
+            L.append(f"**{NONE_RESPONDS}.** No F_min or shift is computed; the fixed 40x "
+                     "constant is unchanged.")
+            L.append("")
+        for ax in AXES:
+            L.append(f"- Axis {ax}: {_band_line(bands[ax])}")
+        wb = widest_band(bands)
+        L.append(f"- Widest single-axis band: "
+                 f"{'axis ' + wb.axis + ', ' + _band_line(wb) if wb else NO_BAND}")
+        up = union_points(labels)
+        L.append(f"- Union of labelled points across axes (would need multi-channel "
+                 f"reconstruction): {', '.join(f'{f:g}' for f in up) if up else 'none'}")
+        L.append("- W, f_lo, f_hi above: measured in this run only (one sweep, one device).")
+        L.append("- F_min and shift s: not computed in this report (spec task 6). "
+                 "UNVERIFIED until computed from these bands.")
+        if unplayed:
+            L.append(f"- UNVERIFIED (not played in this run): "
+                     f"{', '.join(f'{f:g}' for f in unplayed)} Hz. Check: run "
+                     "`scripts/tone_sweep.py` with those frequencies.")
+        else:
+            L.append("- All grid frequencies 10-300 Hz (step 10) were played and measured. "
+                     "Frequencies between grid points are UNVERIFIED; check: a sweep with a "
+                     "finer --step.")
+        L.append("")
+        L.append("Sensitivity of the bands to the margins (PROPOSAL values +-3 dB):")
+        L.append("")
+        for sm in SENSITIVITY_MARGINS:
+            lab = label_responses(r.results, sm)
+            cells = "; ".join(f"{ax}: {_band_line(find_band(lab[ax], ax))}" for ax in AXES)
+            L.append(f"- {sm.local_db:g}/{sm.base_db:g} dB -> {cells}")
+        L.append("")
+
+    by = {r.name: {(x.f_hz, x.axis): x for x in r.results} for r in runs}
+    a09 = next((r for r in runs if abs(r.meta["amplitude"] - 0.9) < 1e-9), None)
+    a03 = next((r for r in runs if abs(r.meta["amplitude"] - 0.3) < 1e-9), None)
+    if a09 and a03:
+        L.append("## Amplitude 0.9 vs 0.3 (diagnostic information only)")
+        L.append("")
+        L.append("snr_local_dB at each amplitude and the difference (0.9 minus 0.3). "
+                 "`*` marks a labelled row. Arithmetic reference: a linear response would "
+                 "change the tone's PSD peak by 20 log10(0.9/0.3) = 9.5 dB.")
+        L.append("")
+        hdr = " | ".join(f"{ax} 0.9 | {ax} 0.3 | {ax} diff" for ax in AXES)
+        L.append(f"| f (Hz) | {hdr} |")
+        L.append("|---|" + "---|" * 9)
+        freqs = sorted({k[0] for k in by[a09.name]} & {k[0] for k in by[a03.name]})
+        for f in freqs:
+            cells = []
+            for ax in AXES:
+                r9, r3 = by[a09.name][(f, ax)], by[a03.name][(f, ax)]
+                s9 = "*" if all_labels[a09.name][ax][f] else ""
+                s3 = "*" if all_labels[a03.name][ax][f] else ""
+                cells += [f"{r9.snr_local_db:+.1f}{s9}", f"{r3.snr_local_db:+.1f}{s3}",
+                          f"{r9.snr_local_db - r3.snr_local_db:+.1f}"]
+            L.append(f"| {f:g} | " + " | ".join(cells) + " |")
+        L.append("")
+    L.append("## Per-tone values")
+    L.append("")
+    for r in runs:
+        L.append(f"Run {r.name}: snr_local / snr_base dB; harmonics 2f, 3f as local/base "
+                 "(reported separately, never counted as a response at f).")
+        L.append("")
+        L.append("| f (Hz) | axis | peak f (Hz) | local | base | label | 2f | 3f |")
+        L.append("|---|---|---|---|---|---|---|---|")
+        lab = all_labels[r.name]
+        for x in sorted(r.results, key=lambda q: (q.f_hz, AXES.index(q.axis))):
+            h = {k: f"{v[0]:+.1f}/{v[1]:+.1f}" for k, v in x.harmonics.items()}
+            L.append(f"| {x.f_hz:g} | {x.axis} | {x.peak_f_hz:.2f} | {x.snr_local_db:+.1f} | "
+                     f"{x.snr_base_db:+.1f} | "
+                     f"{'visibly responds' if lab[x.axis][x.f_hz] else '-'} | "
+                     f"{h.get(2, 'n/a')} | {h.get(3, 'n/a')} |")
+        L.append("")
+    return "\n".join(L) + "\n"

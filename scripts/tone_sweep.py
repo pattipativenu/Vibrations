@@ -5,6 +5,8 @@ Diagnostic only. Nothing here decides whether the project continues.
 Usage:
   uv run python scripts/tone_sweep.py --amplitude 0.9
   uv run python scripts/tone_sweep.py --amplitude 0.3
+  uv run python scripts/tone_sweep.py --report runs/tone_sweep/run_..._a0.9 runs/tone_sweep/run_..._a0.3
+    (no playback, no sensor: analyses saved runs and writes runs/tone_sweep/report.md)
 
 Side effects:
   - Plays tones through the built-in speakers with `afplay` (no microphone is used).
@@ -21,8 +23,9 @@ import argparse
 import sys
 import time
 
-from vibrations.tone_response import (DETECTION_NOTE, PreconditionError, SensorDataError,
-                                      SensorMissing, SweepConfig, run_sweep)
+from vibrations.tone_response import (DETECTION_NOTE, PreconditionError, RunAnalysis,
+                                      SensorDataError, SensorMissing, SweepConfig, analyse_run,
+                                      load_run, render_report, run_sweep)
 
 OUT_DIR = "runs/tone_sweep"
 
@@ -34,7 +37,20 @@ def main() -> int:
     ap.add_argument("--fmin", type=int, default=10)
     ap.add_argument("--fmax", type=int, default=300)
     ap.add_argument("--step", type=int, default=10)
+    ap.add_argument("--report", nargs="+", metavar="PREFIX",
+                    help="no playback: analyse saved run(s) and write runs/tone_sweep/report.md")
     args = ap.parse_args()
+
+    if args.report:
+        runs = []
+        for p in args.report:
+            _, meta = load_run(p)
+            runs.append(RunAnalysis(f"a{meta['amplitude']:g}", p, meta, analyse_run(p)))
+        out = f"{OUT_DIR}/report.md"
+        with open(out, "w") as f:
+            f.write(render_report(runs))
+        print(f"wrote {out}")
+        return 0
 
     cfg = SweepConfig(freqs_hz=[float(f) for f in range(args.fmin, args.fmax + 1, args.step)],
                       amplitude=args.amplitude, volume=args.volume)
