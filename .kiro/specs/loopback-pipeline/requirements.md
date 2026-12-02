@@ -64,7 +64,7 @@ The real-device controlled run (Requirement 11) is the project's decision test. 
 
 #### Acceptance Criteria
 
-1. THE Pipeline SHALL create the Played_WAV by applying `freqmap.freq_shift` with the Shift_Params `s` to the Slowed_WAV, then peak-normalizing to the Playback_Peak 0.9.
+1. THE Pipeline SHALL create the Played_WAV by band-limiting the Slowed_WAV to `[speech_lo/F, speech_hi/F]` (7.5-75 Hz for the default speech band), applying `freqmap.freq_shift` with the Shift_Params `s`, then peak-normalizing to the Playback_Peak 0.9.
 2. THE Pipeline SHALL compute `s` with `freqmap.band_shift` from the Shift_Params band and the Fixed_Factor, and SHALL NOT accept a hard-coded `s` that differs from that computation.
 3. THE Pipeline SHALL record the Shift_Params, including the sweep run ID, amplitude, axis and band, in every Run_Dir and SHALL label them "derived from one sweep per amplitude".
 4. THE Played_WAV SHALL have no sample with absolute value above 1.0.
@@ -222,6 +222,7 @@ The real-device controlled run (Requirement 11) is the project's decision test. 
 4. THE Pipeline SHALL take the surface and placement description from the user; for the first controlled run it SHALL be the same text the user gives for the sweep setup.
 5. WHERE a Run_Variable was not logged for an earlier run (the surface and placement of `runs/slice/` and of both sweep runs), THE Pipeline SHALL record it as UNVERIFIED and SHALL record the user's later description of it as "recalled, not logged".
 6. THE Pipeline SHALL record the surface and placement of `runs/slice/` and of both sweep runs as "unknown" (UNVERIFIED), because no description was logged or supplied.
+7. WHEN a Run_Variable changes from "unknown" to a value, THE Pipeline SHALL NOT count it as a change for Requirement 14.3, SHALL record it in the manifest as "<name>: unknown -> <value>, not counted, UNVERIFIED", and SHALL state in every report that claims only one variable changed that this claim excludes the change from "unknown".
 
 ## Out of scope (to confirm)
 
