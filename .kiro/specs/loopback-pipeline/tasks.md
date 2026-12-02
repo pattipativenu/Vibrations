@@ -12,7 +12,8 @@ Property-based tests use `hypothesis` (dev dependency, approved). Each one is wr
     - Caches: Slowed_WAV by text/wpm/factor; Played_WAV by text/wpm/factor/s with SHA-256 recorded and checked on reuse
     - `estimate_runtime_s`
     - Unit tests with a fake `say`/`afconvert` runner
-    - _Requirements: 1.1, 1.2, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 3.1, 3.2, 3.4, 3.5, 3.6, 3.7_
+    - No-microphone scan covers the new module
+    - _Requirements: 1.1, 1.2, 1.4, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 3.1, 3.2, 3.4, 3.5, 3.6, 3.7_
   - [ ] 1.2 Property tests: slow length, slow divides frequency, no clipping of Played_WAV
     - **Property 1: Slow length**
     - **Validates: Requirements 2.2**
@@ -68,7 +69,8 @@ Property-based tests use `hypothesis` (dev dependency, approved). Each one is wr
     - `RunVariables`, `previous_real_run` (last complete valid real run, else the `runs/slice/` baseline: s 0, peak 0.9, volume 100, surface "unknown")
     - `changed_variables`, `check_one_variable`; "unknown -> value" recorded as not counted, with the caveat text (D2)
     - Empty surface text refused
-    - _Requirements: 10.1, 10.2, 10.3, 14.3, 14.4, 15.1, 15.2, 15.3, 15.4, 15.5, 15.6, 15.7_
+    - Shift_Params with sweep run ID, amplitude, axis and band recorded in every Run_Dir, labelled "derived from one sweep per amplitude"
+    - _Requirements: 3.3, 10.1, 10.2, 10.3, 14.3, 14.4, 15.1, 15.2, 15.3, 15.4, 15.5, 15.6, 15.7_
 
 - [ ] 6. Software-only shifted control (no hardware)
   - [ ] 6.1 Implement `src/vibrations/swcontrol.py` and `scripts/loopback.py swcontrol`
@@ -80,6 +82,11 @@ Property-based tests use `hypothesis` (dev dependency, approved). Each one is wr
     - _Requirements: 9.1, 9.2, 9.3, 9.4, 9.6, 9.7, 9.8_
   - [ ] 6.2 Checkpoint: run the software control and stop
     - Run `uv run python scripts/loopback.py swcontrol` and report the transcripts, WERs and rules outcome, labelled simulated. Stop for the user before any playback
+    - Done after task 6.3, so the candidates document is ready with the report
+  - [ ] 6.3 Candidate explanations document (alongside task 6.1, before the 6.2 report)
+    - Write `docs/loopback/candidates.md`: the five candidates in order, each with its software or no-playback check, and the Req 13 diagnostic numbers by reference
+    - Req 13 diagnostic itself already done: `scripts/slice_energy_diag.py`, output `docs/phase0/slice_energy_diagnostic.md` (commit 56a82bf)
+    - _Requirements: 13.1, 13.2, 13.3, 13.4, 13.5, 13.6, 13.7, 14.1, 14.2_
 
 - [ ] 7. Controlled real run (after task 6.2 and user approval)
   - [ ] 7.1 Implement `scripts/loopback.py controlled`
@@ -94,7 +101,3 @@ Property-based tests use `hypothesis` (dev dependency, approved). Each one is wr
     - **Validates: Requirements 9.5, 14.3**
   - [ ] 7.3 Checkpoint: user runs the controlled run hands-off
     - User supplies the surface text. Report paths, validity and the summary. Stop
-
-- [ ] 8. Candidate explanations document
-  - Write `docs/loopback/candidates.md`: the five candidates in order, each with its software or no-playback check, and the Req 13 diagnostic numbers by reference
-  - _Requirements: 13.7, 14.1, 14.2_
