@@ -34,3 +34,24 @@ B = "Seven purple umbrellas drifted across the harbor".
   This is hallucination from noise and shows why the controls matter.
 
 Verdict: no speech signal recovered in this slice.
+
+## Tone sweep 10-300 Hz (spec phase0-feasibility, diagnostic only)
+Full report: `docs/phase0/tone_sweep_report.md`. Runs `run_20261202_185643_a0.9` and
+`run_20261202_192759_a0.3`, both valid, volume 100, built-in speakers, 804.8-804.9 Hz.
+Margins 10/6 dB are a PROPOSAL and only label rows.
+
+| Axis | Band at 0.9 | Band at 0.3 |
+|---|---|---|
+| x | 60-120 Hz (W 60) | 90-130 Hz (W 40) |
+| y | 60-150 Hz (W 90) | 90-150 Hz (W 60) |
+| z | 50-180 Hz (W 130) | 100-180 Hz (W 80) |
+
+10-40 Hz and 190-300 Hz are unlabelled on every axis in both runs. Arithmetic at the fixed 40x
+(speech band 300-3000 Hz, PROPOSAL): the slowed band 7.5-75 Hz fits the z band of both runs and
+the y band of the 0.9 run only after a constant shift (z at 0.9: +73.75 Hz, to 81.25-148.75 Hz).
+Whether a shifted band carries readable speech is UNVERIFIED; only the thin slice can show it.
+
+## Software-only control (simulated, `scripts/sw_control.py`)
+Slowed A/B sampled at real sensor timestamps and rebuilt with the unchanged `scripts/slice.py`:
+both sentences transcribed with normalized WER 0.00 when clean, and at chosen SNRs of +20/+10 dB;
+silence gave no words with VAD on. Simulated only; it does not show the real signal level.

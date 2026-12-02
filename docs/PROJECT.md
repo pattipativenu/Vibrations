@@ -46,6 +46,7 @@ external speaker, different volume/placement.
 
 ## Deadline and spec status
 - Deadline: Dec 4, 2026, 2:00 PM PT.
-- `phase0-feasibility`: design approved (tone sweep is diagnostic only; reporting margins, not gates).
-  The thin slice with controls is the only pass/fail test. Requirements next, then tasks.
+- `phase0-feasibility`: implemented (tasks 1-7; optional property tests skipped, `hypothesis`
+  not approved). Tone sweep at 0.9 and 0.3 done; report in `docs/phase0/tone_sweep_report.md`.
+  The thin slice with controls is still the only pass/fail test. 153 tests pass.
 - `loopback-pipeline` and `replay-dashboard`: not started.
