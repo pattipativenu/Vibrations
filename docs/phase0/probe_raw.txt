@@ -1,0 +1,53 @@
+## system_profiler SPHardwareDataType (serial redacted)
+Hardware:
+
+    Hardware Overview:
+
+      Model Name: MacBook Air
+      Model Identifier: Mac16,13
+      Model Number: MC7A4B/A
+      Chip: Apple M4
+      Total Number of Cores: 10 (4 Performance and 6 Efficiency)
+      Memory: 16 GB
+      System Firmware Version: 20457.60.77.501.2
+      OS Loader Version: 18000.161.10.703.1
+      Activation Lock Status: Enabled
+
+
+## sw_vers
+ProductName:		macOS
+ProductVersion:		26.7.4
+BuildVersion:		25G422
+
+## which
+whisper-cli: whisper-cli not found
+NOT FOUND
+whisper-cpp: whisper-cpp not found
+NOT FOUND
+say: /usr/bin/say
+afplay: /usr/bin/afplay
+
+## ioreg AppleSPUHIDDevice count
+8
+
+## ioreg usage pages/usages on SPU devices
+   1     | |     |     "PrimaryUsage" = 15
+   1     | |     |     "PrimaryUsagePage" = 65280
+   1     | |     |     "Product" = "Keyboard Backlight"
+   1     | |     |     "ReportInterval" = 8000
+   1     | |     |   "PrimaryUsage" = 15
+   1     | |     |   "PrimaryUsagePage" = 65280
+   1     | |     |   "Product" = "Keyboard Backlight"
+   1     | |     |   "ReportInterval" = 8000
+   1     | |   |               |   "PrimaryUsage" = 13
+   1     | |   |               |   "PrimaryUsagePage" = 65280
+   1     | |   |               |   "Product" = "Apple Internal Keyboard / Trackpad"
+   1     | |   |               |   "ReportInterval" = 8000
+   1     | |   |             "PrimaryUsage" = 72
+   1     | |   |             "PrimaryUsagePage" = 65280
+   1     | |   |             "Product" = "BTM"
+   1     | |   |             "ReportInterval" = 8000
+   1     | |   |             |   "PrimaryUsage" = 1
+   1     | |   |             |   "PrimaryUsage" = 13
+   1     | |   |             |   "PrimaryUsagePage" = 12
+   1     | |   |             |   "PrimaryUsagePage" = 65280
