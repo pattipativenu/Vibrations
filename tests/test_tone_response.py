@@ -584,9 +584,24 @@ def test_report_marks_unplayed_frequencies_unverified():
     assert "UNVERIFIED" in line and "10, 20, 30, 40, 60" in line and "Check:" in line
 
 
-def test_report_f_min_and_shift_unverified_until_computed():
-    rep = tr.render_report([_fake_run("a0.9", 0.9, {"z": {100, 110}})])
-    assert "F_min and shift s: not computed" in rep and "UNVERIFIED" in rep
+def test_report_per_axis_factor_lines():
+    rep = tr.render_report([_fake_run("a0.9", 0.9, {"z": set(range(50, 181, 10)),
+                                                     "x": {60, 70, 80, 90, 100, 110, 120},
+                                                     "y": {150}})])
+    z = next(l for l in rep.splitlines() if l.strip().startswith("- Axis z: W ="))
+    assert "F_min = 20.77" in z and "s_center = +73.75 Hz" in z and "81.25-148.75 Hz" in z
+    x = next(l for l in rep.splitlines() if l.strip().startswith("- Axis x: W ="))
+    assert "F_min = 45.00" in x and "does not fit" in x and "s_center" not in x
+    y = next(l for l in rep.splitlines() if l.strip().startswith("- Axis y: W ="))
+    assert "undefined (W = 0)" in y
+    assert "PROPOSAL" in rep and "lower bound only" in rep
+
+
+def test_report_factor_lines_mark_missing_axes_no_band():
+    rep = tr.render_report([_fake_run("a0.9", 0.9, {"z": {100, 110, 120}})])
+    lines = [l.strip() for l in rep.splitlines()]
+    assert "- Axis x: no band" in lines and "- Axis y: no band" in lines
+    assert sum(1 for l in lines if l.startswith("- Axis z: W =")) == 1
 
 
 def test_report_amplitude_table():

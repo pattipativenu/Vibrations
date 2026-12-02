@@ -108,3 +108,117 @@ def test_freqmap_source_has_no_hardware_calls():
     src = Path(freqmap.__file__).read_text()
     for word in ("afplay", "macimu", "subprocess", "osascript"):
         assert word not in src
+
+
+# ---------------------------------------------------------------------------
+# Task 6: min_slowdown, band_shift, per_axis (Requirements 7.5, 8, 9)
+# ---------------------------------------------------------------------------
+import math  # noqa: E402
+from types import SimpleNamespace  # noqa: E402
+
+from vibrations.freqmap import (FIXED_FACTOR, NO_BAND, BandTooNarrow,  # noqa: E402
+                                FactorNotApproved, InvalidBand, InvalidFactor, band_shift,
+                                min_slowdown, per_axis, require_factor_approval)
+
+BAD_F = [0, 0.0, -1, -40.0, math.inf, -math.inf, math.nan]
+BAD_BANDS = [(3000.0, 300.0), (300.0, 300.0), (0.0, 3000.0), (-300.0, 3000.0),
+             (300.0, 0.0), (math.nan, 3000.0), (300.0, math.inf)]
+
+
+@pytest.mark.parametrize("W,lo,hi,expected", [
+    (67.5, 300.0, 3000.0, 40.0), (100.0, 300.0, 3000.0, 27.0), (130.0, 300.0, 3000.0, 2700 / 130),
+    (50.0, 100.0, 600.0, 10.0)])
+def test_min_slowdown_exact(W, lo, hi, expected):
+    assert min_slowdown(W, lo, hi) == pytest.approx(expected, rel=1e-12)
+
+
+def test_min_slowdown_uses_speech_band_parameters():
+    assert min_slowdown(100.0) == pytest.approx(27.0)
+    assert min_slowdown(100.0, 200.0, 4200.0) == pytest.approx(40.0)
+
+
+@pytest.mark.parametrize("W", [0.0, -10.0, math.nan, math.inf])
+def test_min_slowdown_rejects_bad_width(W):
+    with pytest.raises(ValueError):
+        min_slowdown(W)
+
+
+@pytest.mark.parametrize("lo,hi", BAD_BANDS)
+def test_min_slowdown_rejects_bad_speech_band(lo, hi):
+    with pytest.raises(InvalidBand):
+        min_slowdown(100.0, lo, hi)
+
+
+def test_band_shift_center_and_low_exact():
+    # z band of the 0.9 run: 50-180 Hz
+    assert band_shift(50.0, 180.0, 40.0, "center") == pytest.approx(115.0 - 41.25)
+    assert band_shift(50.0, 180.0, 40.0, "low") == pytest.approx(50.0 - 7.5)
+
+
+@pytest.mark.parametrize("mode", ["center", "low"])
+@pytest.mark.parametrize("f_lo,f_hi,F", [(50.0, 180.0, 40.0), (100.0, 180.0, 40.0),
+                                         (60.0, 150.0, 30.0), (100.0, 167.5, 40.0)])
+def test_shifted_band_lies_inside(f_lo, f_hi, F, mode):
+    s = band_shift(f_lo, f_hi, F, mode)
+    assert 300 / F + s >= f_lo - 1e-9 and 3000 / F + s <= f_hi + 1e-9
+
+
+def test_band_too_narrow_reports_f_min():
+    with pytest.raises(BandTooNarrow) as e:
+        band_shift(60.0, 120.0, 40.0)        # slowed width 67.5 > 60
+    assert e.value.f_min == pytest.approx(45.0) and "45" in str(e.value)
+
+
+def test_single_point_band_is_too_narrow_with_infinite_f_min():
+    with pytest.raises(BandTooNarrow) as e:
+        band_shift(150.0, 150.0, 40.0)
+    assert math.isinf(e.value.f_min)
+
+
+@pytest.mark.parametrize("F", BAD_F)
+def test_band_shift_rejects_bad_factor(F):
+    with pytest.raises(InvalidFactor):
+        band_shift(50.0, 180.0, F)
+
+
+@pytest.mark.parametrize("lo,hi", BAD_BANDS)
+def test_band_shift_rejects_bad_speech_band(lo, hi):
+    with pytest.raises(InvalidBand):
+        band_shift(50.0, 180.0, 40.0, speech_lo=lo, speech_hi=hi)
+
+
+def test_validation_order_factor_before_band_before_width():
+    with pytest.raises(InvalidFactor):        # bad F and bad band and too-narrow band
+        band_shift(100.0, 100.0, 0.0, speech_lo=3000.0, speech_hi=300.0)
+    with pytest.raises(InvalidBand):          # good F, bad band, too-narrow band
+        band_shift(100.0, 100.0, 40.0, speech_lo=3000.0, speech_hi=300.0)
+
+
+def test_per_axis_partial_axes():
+    bands = {"x": None, "y": SimpleNamespace(f_lo=60.0, f_hi=150.0),
+             "z": SimpleNamespace(f_lo=50.0, f_hi=180.0)}
+    r = per_axis(bands)
+    assert r["x"] == NO_BAND
+    assert r["y"]["f_min"] == pytest.approx(30.0) and r["y"]["s_center"] == pytest.approx(63.75)
+    assert r["z"]["f_min"] == pytest.approx(2700 / 130) and r["z"]["F"] == FIXED_FACTOR
+    assert set(r) == {"x", "y", "z"}
+
+
+def test_per_axis_too_narrow_axis_gets_note_not_shift():
+    r = per_axis({"x": SimpleNamespace(f_lo=60.0, f_hi=120.0)})
+    assert r["x"]["s_center"] is None and r["x"]["s_low"] is None
+    assert "F_min = 45" in r["x"]["note"]
+
+
+def test_per_axis_empty_computes_nothing():
+    assert per_axis({"x": None, "y": None, "z": None}) == {"x": NO_BAND, "y": NO_BAND,
+                                                           "z": NO_BAND}
+
+
+def test_other_factor_needs_approval():
+    assert require_factor_approval(40.0) == 40.0
+    with pytest.raises(FactorNotApproved):
+        require_factor_approval(20.77)
+    assert require_factor_approval(20.77, user_approved=True) == 20.77
+    with pytest.raises(InvalidFactor):
+        require_factor_approval(0.0, user_approved=True)

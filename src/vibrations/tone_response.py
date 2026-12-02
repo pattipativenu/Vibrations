@@ -631,6 +631,34 @@ def _band_line(b: Band | None) -> str:
     return f"{b.f_lo:g}-{b.f_hi:g} Hz, W = {b.width:g} Hz ({len(b.points)} points: {pts})"
 
 
+def _factor_lines(bands: dict[str, Band | None]) -> list[str]:
+    """Requirement 7.5 / 8 / 9: per-axis F_min and shift at the fixed factor."""
+    from vibrations import freqmap as fm
+    lo, hi = fm.DEFAULT_SPEECH_BAND
+    rows = fm.per_axis(bands)
+    out = [f"- Slowdown arithmetic per axis (speech band {lo:g}-{hi:g} Hz is a PROPOSAL; "
+           f"F_min is a lower bound only, not a recommendation; the factor stays at the fixed "
+           f"{fm.FIXED_FACTOR:g}x, and any other F needs user approval; whether speech is "
+           "recovered is decided by the thin slice):"]
+    for ax in AXES:
+        r = rows[ax]
+        if r == fm.NO_BAND:
+            out.append(f"  - Axis {ax}: {NO_BAND}")
+            continue
+        fmin = "undefined (W = 0)" if r["f_min"] == float("inf") else f"{r['f_min']:.2f}"
+        if r["s_center"] is not None:
+            sl, sh = lo / r["F"] + r["s_center"], hi / r["F"] + r["s_center"]
+            at = (f"at {r['F']:g}x the slowed band is {lo / r['F']:g}-{hi / r['F']:g} Hz; "
+                  f"shift s_center = {r['s_center']:+.2f} Hz places it at {sl:.2f}-{sh:.2f} Hz "
+                  f"(s_low = {r['s_low']:+.2f} Hz)")
+        else:
+            at = f"at {r['F']:g}x: {r['note']}"
+        out.append(f"  - Axis {ax}: W = {r['W']:g} Hz, F_min = {fmin}; {at}")
+    out.append("  - The shift is computed only. Whether a constant-Hz shift (which breaks "
+               "harmonic ratios) is usable for speech is UNVERIFIED; check: the thin slice.")
+    return out
+
+
 def render_report(runs: list[RunAnalysis], m: ReportingMargins = ReportingMargins()) -> str:
     """Markdown report. Labels, bands and differences are diagnostic; none is a verdict."""
     L: list[str] = []
@@ -678,9 +706,10 @@ def render_report(runs: list[RunAnalysis], m: ReportingMargins = ReportingMargin
         up = union_points(labels)
         L.append(f"- Union of labelled points across axes (would need multi-channel "
                  f"reconstruction): {', '.join(f'{f:g}' for f in up) if up else 'none'}")
-        L.append("- W, f_lo, f_hi above: measured in this run only (one sweep, one device).")
-        L.append("- F_min and shift s: not computed in this report (spec task 6). "
-                 "UNVERIFIED until computed from these bands.")
+        L.append("- W, f_lo, f_hi above: measured in this run only (one sweep, one device, "
+                 "10 Hz grid, so each band edge is known only to +-10 Hz).")
+        if any(bands.values()):
+            L.extend(_factor_lines(bands))
         if unplayed:
             L.append(f"- UNVERIFIED (not played in this run): "
                      f"{', '.join(f'{f:g}' for f in unplayed)} Hz. Check: run "
