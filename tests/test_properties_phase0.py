@@ -147,7 +147,9 @@ def test_p5_report_never_invents_values_or_verdicts(local, base, margins):
     assert (tr.NONE_RESPONDS in rep) == (not labelled)
     if not labelled:
         assert "F_min =" not in rep
-    assert "- Axis x: no band" in rep and "- Axis y: no band" in rep
+    labels = tr.label_responses(res, m)
+    for ax in tr.AXES:
+        assert (f"- Axis {ax}: no band" in rep) == (not any(labels[ax].values()))
     import re
     assert not re.search(r"\b(pass|passed|fail|failed|gate|verdict:)\b", rep, re.I)
 
