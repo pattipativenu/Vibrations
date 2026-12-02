@@ -293,17 +293,18 @@ Postconditions: `regrid` raises `SensorDataError` on nonpositive dt. `find_band`
 
 ## Data Models
 
-CSV as existing runs: `t_s,x_g,y_g,z_g` (`t_s` sensor timestamp in seconds, 9 decimals; accelerations in g, 8 decimals). JSON fields are defined once, in Requirement 12.2, and are exactly: `kind`, `audio_before`, `audio_used`, `volume`, `tone_sr`, `amplitude`, `dwell_s`, `freqs`, `segs`, `n`, `sensor_fs_hz`, `macimu`, `decimation`, `model` (`segs`: name to `[start_idx, end_idx]` into the CSV rows):
+CSV as existing runs: `t_s,x_g,y_g,z_g` (`t_s` sensor timestamp in seconds, 9 decimals; accelerations in g, 8 decimals). JSON fields are defined once, in Requirement 12.2, and are exactly: `kind`, `audio_before`, `audio_used`, `volume`, `tone_sr`, `amplitude`, `dwell_s`, `freqs`, `segs`, `n`, `sensor_fs_hz`, `macimu`, `decimation`, `model`, `status_reason` (`segs`: name to `[start_idx, end_idx]` into the CSV rows). `kind` carries the status (`tone_sweep`, `tone_sweep_incomplete`, `tone_sweep_invalid`); `status_reason` is null for a complete, valid run, otherwise the reason text:
 
 ```json
 {
   "kind": "tone_sweep",
-  "audio_before": {"device": "MacBook Air Speakers", "volume": 56, "muted": "false"},
-  "audio_used":   {"device": "MacBook Air Speakers", "volume": 75, "muted": "false"},
+  "audio_before": {"device": "MacBook Air Speakers", "transport": "Built-in", "volume": 56, "muted": false},
+  "audio_used":   {"device": "MacBook Air Speakers", "transport": "Built-in", "volume": 75, "muted": false},
   "volume": 75, "tone_sr": 48000, "amplitude": 0.9,
   "dwell_s": 15.0, "freqs": [10, 20, 30],
   "segs": {"baseline_before": [0, 16100], "tone_10": [17700, 29800], "baseline_after": [0, 0]},
-  "n": 0, "sensor_fs_hz": 0.0, "macimu": "0.2.0", "decimation": 1, "model": "Mac16,13"
+  "n": 0, "sensor_fs_hz": 0.0, "macimu": "0.2.0", "decimation": 1, "model": "Mac16,13",
+  "status_reason": null
 }
 ```
 

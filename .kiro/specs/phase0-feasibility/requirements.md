@@ -162,5 +162,5 @@ This spec covers three diagnostic, non-hardware-deciding pieces of Phase 0 feasi
 #### Acceptance Criteria
 
 1. THE Tone_Sweep SHALL write the per-sample CSV with columns `t_s,x_g,y_g,z_g`, with `t_s` as the sensor timestamp in seconds.
-2. THE Tone_Sweep SHALL write a JSON metadata file for each run containing exactly these Metadata_Fields: `kind`, `audio_before`, `audio_used`, `volume`, `tone_sr`, `amplitude`, `dwell_s`, `freqs`, `segs` (segment name to start and end index), `n`, `sensor_fs_hz`, `macimu`, `decimation`, and `model`.
+2. THE Tone_Sweep SHALL write a JSON metadata file for each run containing exactly these Metadata_Fields: `kind`, `audio_before`, `audio_used`, `volume`, `tone_sr`, `amplitude`, `dwell_s`, `freqs`, `segs` (segment name to start and end index), `n`, `sensor_fs_hz`, `macimu`, `decimation`, `model`, and `status_reason` (null for a complete, valid run; otherwise the text reason the run is incomplete or invalid). The run status is carried by `kind`: `tone_sweep` (complete and valid), `tone_sweep_incomplete`, or `tone_sweep_invalid`.
 3. THE Tone_Sweep SHALL write both the CSV and JSON files to a run-specific location under `runs/`.

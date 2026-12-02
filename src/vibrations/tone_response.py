@@ -14,6 +14,7 @@ import importlib.metadata
 import json
 import os
 import subprocess
+import sys
 import threading
 import time
 from dataclasses import dataclass, field
@@ -132,8 +133,8 @@ def check_playback_preconditions(state: dict, expected_device: str = EXPECTED_DE
 FIRST_SAMPLE_TIMEOUT_S = 5.0
 METADATA_FIELDS = ("kind", "audio_before", "audio_used", "volume", "tone_sr", "amplitude",
                    "dwell_s", "freqs", "segs", "n", "sensor_fs_hz", "macimu", "decimation",
-                   "model")
-# `kind` values. Metadata_Fields has no separate status field, so status lives in `kind`.
+                   "model", "status_reason")
+# `kind` carries the run status; `status_reason` is None only for a complete, valid run.
 KIND_OK = "tone_sweep"
 KIND_INCOMPLETE = "tone_sweep_incomplete"
 KIND_INVALID = "tone_sweep_invalid"
@@ -326,7 +327,7 @@ def _macimu_version() -> str | None:
 
 def run_sweep(cfg: SweepConfig, out_prefix: str, hw: Hardware | None = None,
               log: Callable[[str], None] = print) -> tuple[str, str | None]:
-    """Run one sweep. Returns (out_prefix, invalid_reason or None).
+    """Run one sweep. Returns (out_prefix, status_reason or None).
 
     Order: preconditions -> sensor check -> volume -> capture -> baseline_before ->
     tones -> baseline_after. Volume is restored and capture stopped on every exit.
@@ -395,6 +396,10 @@ def run_sweep(cfg: SweepConfig, out_prefix: str, hw: Hardware | None = None,
                     reason = str(e)
                 if reason:
                     kind = KIND_INVALID
+            elif kind == KIND_INCOMPLETE:
+                exc = sys.exc_info()[1]
+                reason = (f"interrupted: {type(exc).__name__}" + (f": {exc}" if str(exc) else "")
+                          if exc is not None else "interrupted")
             meta = {
                 "kind": kind,
                 "audio_before": before,
@@ -410,6 +415,7 @@ def run_sweep(cfg: SweepConfig, out_prefix: str, hw: Hardware | None = None,
                 "macimu": _macimu_version(),
                 "decimation": 1,
                 "model": hw.model(),
+                "status_reason": reason,
             }
             write_artifacts(out_prefix, arr, meta)
             log(f"saved {out_prefix}.csv/.json kind={kind}"

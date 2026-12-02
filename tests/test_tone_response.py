@@ -265,6 +265,10 @@ def fake_hw(clock, state=None, cap_kw=None, fail_on_play=None, calls=None):
 
 
 fail_on_play_exc = KeyboardInterrupt()
+# Requirement 12.2, copied by hand so a code change cannot silently redefine it.
+REQ_12_2_FIELDS = ("kind", "audio_before", "audio_used", "volume", "tone_sr", "amplitude",
+                   "dwell_s", "freqs", "segs", "n", "sensor_fs_hz", "macimu", "decimation",
+                   "model", "status_reason")
 SMALL = tr.SweepConfig(freqs_hz=[10.0, 20.0, 30.0], baseline_s=20.0)
 
 
@@ -279,8 +283,9 @@ def test_sweep_writes_artifacts_with_exact_fields(tmp_path):
     _, reason = tr.run_sweep(SMALL, prefix, hw, log=lambda s: None)
     assert reason is None
     meta = _meta(prefix)
-    assert tuple(meta) == tr.METADATA_FIELDS
+    assert tuple(meta) == tr.METADATA_FIELDS == REQ_12_2_FIELDS
     assert meta["kind"] == tr.KIND_OK and meta["model"] == "Mac16,13"
+    assert meta["status_reason"] is None
     assert meta["audio_before"]["volume"] == 50 and meta["audio_used"]["volume"] == 75
     assert list(meta["segs"]) == ["baseline_before", "tone_10", "tone_20", "tone_30",
                                   "baseline_after"]
@@ -328,6 +333,7 @@ def test_no_samples_marks_invalid_and_plays_nothing(tmp_path):
     _, reason = tr.run_sweep(SMALL, prefix, hw, log=lambda s: None)
     assert "no sensor samples" in reason
     assert _meta(prefix)["kind"] == tr.KIND_INVALID
+    assert _meta(prefix)["status_reason"] == reason
     assert not [c for c in calls if c[0] == "play"]
     assert calls[-1] == ("set_volume", GOOD["volume"])
 
@@ -338,6 +344,7 @@ def test_wrong_rate_marks_invalid(tmp_path):
     prefix = str(tmp_path / "r")
     _, reason = tr.run_sweep(SMALL, prefix, hw, log=lambda s: None)
     assert "outside" in reason and _meta(prefix)["kind"] == tr.KIND_INVALID
+    assert _meta(prefix)["status_reason"] == reason
 
 
 def test_nonpositive_dt_raises_and_saves_invalid(tmp_path):
@@ -347,6 +354,7 @@ def test_nonpositive_dt_raises_and_saves_invalid(tmp_path):
     with pytest.raises(tr.SensorDataError):
         tr.run_sweep(SMALL, prefix, hw, log=lambda s: None)
     assert _meta(prefix)["kind"] == tr.KIND_INVALID
+    assert "nonpositive" in _meta(prefix)["status_reason"]
 
 
 @pytest.mark.parametrize("exc", [KeyboardInterrupt(), RuntimeError("afplay failed")])
@@ -360,6 +368,7 @@ def test_interrupt_restores_volume_and_marks_incomplete(tmp_path, exc):
         tr.run_sweep(SMALL, prefix, hw, log=lambda s: None)
     meta = _meta(prefix)
     assert meta["kind"] == tr.KIND_INCOMPLETE
+    assert meta["status_reason"].startswith("interrupted: " + type(exc).__name__)
     assert "tone_10" in meta["segs"] and "tone_20" not in meta["segs"]
     assert calls[-1] == ("set_volume", 50)
     assert holder["cap"].stopped
