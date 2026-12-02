@@ -372,3 +372,142 @@ def test_interrupt_restores_volume_and_marks_incomplete(tmp_path, exc):
     assert "tone_10" in meta["segs"] and "tone_20" not in meta["segs"]
     assert calls[-1] == ("set_volume", 50)
     assert holder["cap"].stopped
+
+
+# ---------------------------------------------------------------------------
+# Task 3: labelling on seeded synthetic data (no hardware)
+# ---------------------------------------------------------------------------
+NOISE_G = 0.7e-3   # 0.7 mg std, inside the 0.48-1.47 mg reference range
+
+
+def synth_run(tmp_path, tone_amp_g, freqs=(50.0, 100.0), harmonic3_g=0.0, axis=2,
+              jitter=0.0, seed=1):
+    """Write a valid synthetic run artifact laid out like run_sweep's segments."""
+    rng = np.random.default_rng(seed)
+    cfg = tr.SweepConfig(freqs_hz=list(freqs))
+    plan = [("baseline_before", cfg.baseline_s, None)]
+    for f in freqs:
+        plan += [("lead", cfg.lead_s, None), (f"tone_{f:g}", cfg.dwell_s + 0.8, f),
+                 ("tail", cfg.tail_s, None)]
+    plan += [("baseline_after", cfg.baseline_s, None)]
+    total = sum(d for _, d, _ in plan)
+    n = int(total * FS)
+    t = 500.0 + np.arange(n) / FS + rng.uniform(-jitter, jitter, n) / FS
+    xyz = rng.normal(0.0, NOISE_G, (n, 3))
+    xyz[:, 2] -= 1.0
+    segs, t_cur = {}, t[0]
+    for name, dur, f in plan:
+        a = int(np.searchsorted(t, t_cur))
+        b = int(np.searchsorted(t, t_cur + dur))
+        if f is not None:
+            tt = t[a:b] - t[a]
+            on = (tt >= 0.8)   # tone starts 0.8 s after the segment start (afplay lag)
+            xyz[a:b, axis] += on * (tone_amp_g * np.sin(2 * np.pi * f * tt) +
+                                    harmonic3_g * np.sin(2 * np.pi * 3 * f * tt))
+        if name not in ("lead", "tail"):
+            segs[name] = [a, b]
+        t_cur += dur
+    prefix = str(tmp_path / "synth")
+    meta = {k: None for k in tr.METADATA_FIELDS}
+    meta.update(kind=tr.KIND_OK, dwell_s=cfg.dwell_s, freqs=list(freqs), segs=segs,
+                n=n, sensor_fs_hz=FS)
+    tr.write_artifacts(prefix, np.column_stack([t, xyz]), meta)
+    return prefix
+
+
+def _by(results, f, ax):
+    return next(r for r in results if r.f_hz == f and r.axis == ax)
+
+
+def test_analysis_window_lengths():
+    t = _t(int(40 * FS))
+    i0, i1 = tr.analysis_window(t, (0, int(15.8 * FS)), 3.0, 9.0)
+    assert abs((t[i1 - 1] - t[i0]) - 9.0) < 2 / FS and abs(t[i0] - t[0] - 3.0) < 2 / FS
+    i0, i1 = tr.analysis_window(t, (0, int(20 * FS)), 3.0, 14.0)
+    assert abs((t[i1 - 1] - t[i0]) - 14.0) < 2 / FS
+
+
+def test_analysis_window_too_short_raises():
+    t = _t(int(10 * FS))
+    with pytest.raises(tr.SensorDataError):
+        tr.analysis_window(t, (0, len(t)), 3.0, 9.0)
+
+
+def test_window_psd_uses_req_6_1_parameters(monkeypatch):
+    import scipy.signal
+    seen = {}
+    real = scipy.signal.welch
+
+    def spy(x, **kw):
+        seen.update(kw)
+        return real(x, **kw)
+
+    monkeypatch.setattr(scipy.signal, "welch", spy)
+    t = _t(int(9 * FS))
+    f, p = tr.window_psd(t, np.zeros((len(t), 3)) + 1e-9 * np.arange(len(t))[:, None],
+                         FS, 2048)
+    assert seen == {"fs": FS, "window": "hann", "nperseg": 2048, "noverlap": 1024,
+                    "detrend": "linear"}
+    assert p.shape[0] == 3 and abs(f[1] - FS / 2048) < 1e-9
+
+
+def test_strong_tone_labelled_on_its_axis_only(tmp_path):
+    prefix = synth_run(tmp_path, tone_amp_g=5e-3)
+    res = tr.analyse_run(prefix)
+    labels = tr.label_responses(res)
+    assert labels["z"] == {50.0: True, 100.0: True}
+    assert labels["x"] == {50.0: False, 100.0: False}
+    assert labels["y"] == {50.0: False, 100.0: False}
+    r = _by(res, 50.0, "z")
+    assert abs(r.peak_f_hz - 50.0) <= FS / 2048 and r.snr_local_db > 20
+
+
+def test_noise_alone_is_about_zero_db(tmp_path):
+    prefix = synth_run(tmp_path, tone_amp_g=0.0)
+    res = tr.analyse_run(prefix)
+    assert all(abs(r.snr_local_db) < 6 for r in res)
+    assert not any(v for ax in tr.label_responses(res).values() for v in ax.values())
+
+
+def test_third_harmonic_reported_separately(tmp_path):
+    prefix = synth_run(tmp_path, tone_amp_g=0.0, harmonic3_g=5e-3, freqs=(50.0,))
+    res = tr.analyse_run(prefix)
+    r = _by(res, 50.0, "z")
+    assert r.harmonics[3][0] > 20 and r.harmonics[3][1] > 6
+    assert abs(r.snr_local_db) < 6
+    assert tr.label_responses(res)["z"][50.0] is False
+
+
+def test_harmonics_omitted_above_090_nyquist(tmp_path):
+    prefix = synth_run(tmp_path, tone_amp_g=5e-3, freqs=(150.0,))
+    r = _by(tr.analyse_run(prefix), 150.0, "z")
+    assert 2 in r.harmonics and 3 not in r.harmonics   # 450 Hz > 0.9 * 402.5 Hz
+
+
+def test_jittered_timestamps_still_labelled(tmp_path):
+    prefix = synth_run(tmp_path, tone_amp_g=5e-3, jitter=0.3)
+    assert tr.label_responses(tr.analyse_run(prefix))["z"] == {50.0: True, 100.0: True}
+
+
+def test_margin_boundaries_are_inclusive():
+    mk = lambda l, b: tr.ToneResult(10.0, "z", 10.0, l, b, {})
+    m = tr.ReportingMargins()
+    assert tr.label_responses([mk(10.0, 6.0)], m)["z"][10.0] is True
+    assert tr.label_responses([mk(9.99, 6.0)], m)["z"][10.0] is False
+    assert tr.label_responses([mk(10.0, 5.99)], m)["z"][10.0] is False
+
+
+def test_unmet_margins_do_not_raise(tmp_path):
+    prefix = synth_run(tmp_path, tone_amp_g=0.0)
+    labels = tr.label_responses(tr.analyse_run(prefix), tr.ReportingMargins(99.0, 99.0))
+    assert set(labels) == {"x", "y", "z"}
+
+
+@pytest.mark.parametrize("kind", [tr.KIND_INCOMPLETE, tr.KIND_INVALID])
+def test_incomplete_or_invalid_runs_are_not_analysed(tmp_path, kind):
+    prefix = synth_run(tmp_path, tone_amp_g=5e-3)
+    meta = json.load(open(prefix + ".json"))
+    meta["kind"] = kind
+    json.dump(meta, open(prefix + ".json", "w"))
+    with pytest.raises(tr.SensorDataError, match="not analysed"):
+        tr.analyse_run(prefix)

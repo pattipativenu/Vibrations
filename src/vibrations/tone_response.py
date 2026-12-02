@@ -424,3 +424,144 @@ def run_sweep(cfg: SweepConfig, out_prefix: str, hw: Hardware | None = None,
         raise SensorDataError(reason)
     return out_prefix, reason
 
+
+
+# ---------------------------------------------------------------------------
+# Task 3: labelling (Requirement 6). Diagnostic only; nothing here stops a run.
+# ---------------------------------------------------------------------------
+AXES = ("x", "y", "z")
+WELCH_NOVERLAP = 1024
+WELCH_WINDOW = "hann"
+WELCH_DETREND = "linear"
+LOCAL_HALF_HZ = 10.0       # local floor neighbourhood f +- 10 Hz
+LOCAL_EXCLUDE_HZ = 2.0     # excluding f +- 2 Hz
+LOCAL_MIN_HZ = 1.0         # and below 1 Hz
+HARMONIC_NYQ_FRACTION = 0.9
+BASELINE_NAMES = ("baseline_before", "baseline_after")
+
+
+@dataclass(frozen=True)
+class ToneResult:
+    """One tone, one axis."""
+    f_hz: float
+    axis: str
+    peak_f_hz: float
+    snr_local_db: float
+    snr_base_db: float
+    harmonics: dict      # {2: (snr_local_db, snr_base_db), 3: ...}; omitted above 0.9 Nyquist
+
+
+@dataclass(frozen=True)
+class ReportingMargins:
+    """PROPOSAL. Labels report rows only; never stops a run or any other step."""
+    local_db: float = 10.0
+    base_db: float = 6.0
+
+
+def analysis_window(t: np.ndarray, seg: tuple[int, int], trim_s: float,
+                    length_s: float) -> tuple[int, int]:
+    """Row range [i0, i1) of length_s seconds starting trim_s after the segment start.
+
+    For a tone: 15 s dwell, 3 s trim -> 9 s analysed. For a baseline: 20 s, 3 s -> 14 s.
+    The window starts after the segment start, so afplay start-up lag at the segment
+    start falls inside the trimmed part.
+    """
+    a, b = seg
+    t0 = t[a] + trim_s
+    t1 = t0 + length_s
+    i0 = a + int(np.searchsorted(t[a:b], t0, side="left"))
+    i1 = a + int(np.searchsorted(t[a:b], t1, side="left"))
+    if i1 <= i0 or t[b - 1] < t1 - 2.0 / max(measured_fs(t[a:b]), 1.0):
+        raise SensorDataError(f"segment {seg} is shorter than trim + {length_s:g} s")
+    return i0, i1
+
+
+def window_psd(t: np.ndarray, xyz: np.ndarray, fs: float,
+               nperseg: int) -> tuple[np.ndarray, np.ndarray]:
+    """Regrid one window to fs, then Welch per axis. Returns (freqs, psd[3, nbins])."""
+    from scipy.signal import welch
+    u, _ = regrid(t, xyz, fs)
+    out = []
+    for k in range(u.shape[1]):
+        f, p = welch(u[:, k], fs=fs, window=WELCH_WINDOW, nperseg=nperseg,
+                     noverlap=WELCH_NOVERLAP, detrend=WELCH_DETREND)
+        out.append(p)
+    return f, np.array(out)
+
+
+def _bins_near(freqs: np.ndarray, fc: float) -> np.ndarray:
+    i = int(np.argmin(np.abs(freqs - fc)))
+    return np.arange(max(i - 1, 0), min(i + 2, len(freqs)))
+
+
+def _snr_at(freqs, p_axis, base_axes, fc):
+    """(snr_local_db, snr_base_db, peak_f) for one axis at frequency fc."""
+    bins = _bins_near(freqs, fc)
+    j = bins[int(np.argmax(p_axis[bins]))]
+    pk = float(p_axis[j])
+    df = np.abs(freqs - fc)
+    nb = (df <= LOCAL_HALF_HZ) & (df > LOCAL_EXCLUDE_HZ) & (freqs >= LOCAL_MIN_HZ)
+    local = float(np.median(p_axis[nb]))
+    base_max = float(max(np.max(b[bins]) for b in base_axes))
+    return 10 * np.log10(pk / local), 10 * np.log10(pk / base_max), float(freqs[j])
+
+
+def tone_snr(t: np.ndarray, xyz: np.ndarray, seg: tuple[int, int], f_hz: float,
+             base_psd: list[np.ndarray], cfg: SweepConfig, fs: float) -> list[ToneResult]:
+    """Per-axis ToneResult for one tone. base_psd: [psd(3, nbins) per baseline window]."""
+    i0, i1 = analysis_window(t, seg, cfg.trim_s, cfg.dwell_s - 2 * cfg.trim_s)
+    freqs, p = window_psd(t[i0:i1], xyz[i0:i1], fs, cfg.nperseg)
+    out = []
+    for k, ax in enumerate(AXES):
+        bases = [b[k] for b in base_psd]
+        sl_, sb_, pf = _snr_at(freqs, p[k], bases, f_hz)
+        harm = {}
+        for h in (2, 3):
+            if h * f_hz < HARMONIC_NYQ_FRACTION * fs / 2:
+                hl, hb, _ = _snr_at(freqs, p[k], bases, h * f_hz)
+                harm[h] = (hl, hb)
+        out.append(ToneResult(float(f_hz), ax, pf, sl_, sb_, harm))
+    return out
+
+
+def load_run(prefix: str) -> tuple[np.ndarray, dict]:
+    meta = json.load(open(prefix + ".json"))
+    arr = np.loadtxt(prefix + ".csv", delimiter=",", skiprows=1, ndmin=2)
+    return arr, meta
+
+
+def analyse_run(prefix: str, cfg: SweepConfig | None = None) -> list[ToneResult]:
+    """ToneResults for every tone and axis of a saved, valid, complete run.
+
+    Requirement 5: incomplete or invalid runs are not analysed.
+    """
+    arr, meta = load_run(prefix)
+    if meta.get("kind") != KIND_OK:
+        raise SensorDataError(f"run {prefix} is {meta.get('kind')!r} "
+                              f"({meta.get('status_reason')}); not analysed")
+    cfg = cfg or SweepConfig(dwell_s=meta["dwell_s"])
+    t, xyz = arr[:, 0], arr[:, 1:4]
+    problem = validity_problem(t, cfg)
+    if problem:
+        raise SensorDataError(f"run {prefix} invalid: {problem}; not analysed")
+    fs = measured_fs(t)
+    segs = meta["segs"]
+    base_psd = []
+    for name in BASELINE_NAMES:
+        i0, i1 = analysis_window(t, tuple(segs[name]), cfg.trim_s,
+                                 cfg.baseline_s - 2 * cfg.trim_s)
+        base_psd.append(window_psd(t[i0:i1], xyz[i0:i1], fs, cfg.nperseg)[1])
+    results = []
+    for f in meta["freqs"]:
+        results.extend(tone_snr(t, xyz, tuple(segs[f"tone_{f:g}"]), f, base_psd, cfg, fs))
+    return results
+
+
+def label_responses(results: list[ToneResult],
+                    m: ReportingMargins = ReportingMargins()) -> dict[str, dict[float, bool]]:
+    """{axis: {f_hz: visibly_responds}}. Harmonics never count as a response at f."""
+    labels: dict[str, dict[float, bool]] = {ax: {} for ax in AXES}
+    for r in results:
+        labels[r.axis][r.f_hz] = bool(r.snr_local_db >= m.local_db and
+                                      r.snr_base_db >= m.base_db)
+    return labels
