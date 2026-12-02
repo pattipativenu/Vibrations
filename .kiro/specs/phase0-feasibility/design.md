@@ -62,15 +62,15 @@ A tone that reaches the sensor does not show that speech is recoverable. The ear
 
 ### Procedure
 
-1. Preconditions: built-in speakers, not muted, volume set and logged, Do Not Disturb, hands off the laptop. Any failed precondition aborts before playing.
+1. Preconditions: built-in speakers (detected as the default output device in `system_profiler SPAudioDataType` with Transport "Built-in" and device name equal to `expected_device`; UNVERIFIED for Mac models other than Mac16,13), not muted, volume set and logged, Do Not Disturb, hands off the laptop. Any failed precondition aborts before playing.
 2. `baseline_before`, 20 s silent.
 3. For each frequency in 10, 20, ..., 300 Hz (30 tones): 2 s lead, `afplay` of a 15 s sine (0.5 s ramps, 48 kHz float WAV, same as `tone_check.py`), 3 s tail.
 4. `baseline_after`, 20 s silent.
-5. One sweep at amplitude 0.9, then one extra sweep at amplitude 0.3. No further repeats.
+5. One sweep at amplitude 0.9, then one extra sweep at amplitude 0.3, each saved as its own run artifact. No further repeats. The report lists per frequency and axis `snr_local_dB` at 0.9, at 0.3, and the difference (0.9 minus 0.3) in dB. Diagnostic only, never a gate.
 
 Cost: about 11 min per sweep (arithmetic: 30 x 20 s + 40 s), about 22 min for both.
 
-Parameters (PROPOSAL, user to confirm): dwell 15 s, 3 s trimmed at each end so 9 s are analysed, Welch `nperseg` 2048 (0.39 Hz bins), 50% overlap, linear detrend, volume fixed for the whole run and logged (75, as in the existing 100 Hz data).
+Parameters (PROPOSAL, user to confirm): dwell 15 s, 3 s trimmed at each end so 9 s are analysed, Welch `nperseg` 2048 (0.39 Hz bins), 50% overlap, Hann window, linear detrend, volume fixed for the whole run and logged (75, as in the existing 100 Hz data).
 
 ### Analysis per tone and per axis
 
@@ -78,7 +78,8 @@ Timestamps are resampled onto a uniform grid at the measured fs (`tech.md`). `to
 
 For tone frequency `f` and axis `a`:
 
-- `pk` = max PSD within ±1 bin of `f` (at least ±0.5 Hz).
+- PSD: `scipy.signal.welch`, `nperseg` 2048, `noverlap` 1024, Hann window, linear detrend, on the series regridded to the measured fs. Analysis windows: each tone's 15 s dwell with 3 s trimmed at each end (9 s); each 20 s baseline with 3 s trimmed at each end (14 s).
+- `pk` = max PSD within ±1 bin of the bin nearest `f`.
 - `local` = median PSD in the f±10 Hz neighbourhood, excluding f±2 Hz and below 1 Hz.
 - `base_max` = max over the two baselines of the PSD at the same bins.
 - `snr_local_dB = 10 log10(pk / local)`, `snr_base_dB = 10 log10(pk / base_max)`.
@@ -102,14 +103,14 @@ The band for an axis is the longest run of consecutive labelled grid points (10 
 
 ## 3. Slowdown factor and frequency shift
 
-Assumption (FLAGGED): the whole speech band 300-3000 Hz is needed. This is a choice, not a result. The functions take the speech band as parameters.
+Assumption (FLAGGED, PROPOSAL): the whole speech band 300-3000 Hz is needed. This default is a choice, not a result. The functions take the speech band as parameters, and `F_min` is computed from those parameters.
 
 ### Minimum factor
 
 Scaling by F divides every frequency by F, so the slowed band `[300/F, 3000/F]` has width `2700/F` and fits in a band of width W only if `2700/F <= W`:
 
 ```
-F_min = 2700 / W          (W = f_hi - f_lo, from the sweep)
+F_min = (speech_hi - speech_lo) / W     (W = f_hi - f_lo, from the sweep; 2700 / W only for the default band)
 ```
 
 Arithmetic only: F = 40 needs W >= 67.5 Hz. F_min is a lower bound, not a recommendation. A recommended F other than 40 needs the user's approval. Whether a given F recovers speech is decided by the thin slice, not here.
@@ -199,6 +200,8 @@ graph TD
 |---|---|
 | `src/vibrations/tone_response.py` | tone generation, preconditions, sweep run, regrid, SNR, labelling, band. Capture and `audio_state` code ported from `scripts/tone_check.py` (`structure.md`: logic lives in `src/`). `tone_check.py` stays untouched |
 | `src/vibrations/freqmap.py` | `min_slowdown`, `band_shift`, `freq_shift` |
+| `src/vibrations/forbidden_inputs.py` | The list of forbidden input API names. The only file excluded from the no-microphone scan, via `SCAN_EXCLUDE = ("src/vibrations/forbidden_inputs.py",)` in the test |
+| `README.md` | Documents the in-process `macimu.os.geteuid` patch: no sudo needed on this device (MacBook Air M4, macOS 26.7.4), `macimu==0.2.0` checks `geteuid` |
 | `scripts/tone_sweep.py` | argparse wrapper with docstring and `main()`. Writes to `runs/tone_sweep/` |
 | `tests/test_tone_response.py`, `tests/test_freqmap.py` | Synthetic-signal tests, plus the round-trip test above |
 
@@ -216,6 +219,8 @@ class SweepConfig:
     nperseg: int = 2048
     expected_device: str = "MacBook Air Speakers"
     tone_sr: int = 48000
+    expected_fs_hz: float = 805.0    # default only, measured ~804.9 on this device
+    fs_tolerance: float = 0.05       # fraction of expected_fs_hz
 
 @dataclass(frozen=True)
 class ToneResult:                    # one tone, one axis
@@ -284,7 +289,7 @@ Postconditions: `regrid` raises `SensorDataError` on nonpositive dt. `find_band`
 
 ## Data Models
 
-CSV as existing runs: `t_s,x_g,y_g,z_g` (`t_s` sensor timestamp in seconds, 9 decimals; accelerations in g, 8 decimals). JSON is a superset of the `tone_check` JSON (`segs`: name to `[start_idx, end_idx]` into the CSV rows):
+CSV as existing runs: `t_s,x_g,y_g,z_g` (`t_s` sensor timestamp in seconds, 9 decimals; accelerations in g, 8 decimals). JSON fields are defined once, in Requirement 12.2, and are exactly: `kind`, `audio_before`, `audio_used`, `volume`, `tone_sr`, `amplitude`, `dwell_s`, `freqs`, `segs`, `n`, `sensor_fs_hz`, `macimu`, `decimation`, `model` (`segs`: name to `[start_idx, end_idx]` into the CSV rows):
 
 ```json
 {
@@ -303,33 +308,44 @@ The numbers above are format placeholders, not measurements. Reports go to `runs
 ## Correctness Properties
 
 ### Property 1: Minimum factor identity
-For any `W > 0`, `min_slowdown(W) * W = 2700` (default band).
+For any `W > 0` and speech band `lo < hi`, `min_slowdown(W, lo, hi) * W = hi - lo` for any speech band (2700 for the default 300-3000 Hz PROPOSAL).
+
+**Validates: Requirements 8.1, 8.2**
 
 ### Property 2: Shifted band fits
 For `F >= F_min`, `[300/F, 3000/F] + band_shift(...)` lies inside `[f_lo, f_hi]`. For `F < F_min`, `BandTooNarrow` is raised.
 
+**Validates: Requirements 9.1, 9.2, 9.3, 9.4**
+
 ### Property 3: Shift round trip
 `freq_shift(freq_shift(x, fs, s), fs, -s) ≈ x` for band-limited `x` (edges excluded).
+
+**Validates: Requirements 10.1, 10.2, 10.3, 10.4**
 
 ### Property 4: Band comes from labelled points
 `find_band` returns consecutive labelled grid points or `None`.
 
+**Validates: Requirements 7.1, 7.2, 7.3, 7.4**
+
 ### Property 5: No unmeasured output
 No code path outputs F_min or s without a band from the sweep. The labels never stop a run or block any other step.
+
+**Validates: Requirements 6.7, 7.2, 7.3, 8.3, 8.4, 11.2, 11.4**
 
 ## Error Handling
 
 | Condition | Response |
 |---|---|
-| Output device is not the built-in speakers, or muted, or volume unreadable | Abort before playing, name the device. Never auto-switch |
+| Default output device is not Transport "Built-in" with the expected name (external display, AirPlay, Bluetooth, USB, headphones) | Abort before any playback with a message naming the detected device name and Transport. Never auto-switch |
+| Output muted, or volume unreadable | Abort before playing. Never unmute automatically |
 | Sensor missing (`IMU.available()` false) | `SensorMissing`, nothing played |
 | `PermissionError` from macimu | Report that the in-process patch did not apply. Do not suggest sudo |
-| No samples within 5 s of start, or measured fs more than 5% from 805 Hz (PROPOSAL), or nonpositive dt | Mark the run invalid, do not analyse |
+| No samples within 5 s of start, or measured fs more than `fs_tolerance` (default 0.05) from `expected_fs_hz` (default 805, measured 804.9 on this device), or nonpositive dt | Mark the run invalid, do not analyse |
 | `afplay` fails, Ctrl-C, or any exception | Stop capture, restore previous volume, keep partial data marked incomplete |
 | No labelled frequency | Report "none visibly responds at these margins". Not an error. No F_min, 40x unchanged |
 | Slowed band wider than W | `BandTooNarrow` with the F_min needed |
 
-No input stream or capture device is opened anywhere. A test greps `src/` and `scripts/` for known input APIs (`sounddevice`, `pyaudio`, `AVCaptureDevice`, `avfoundation`).
+No input stream or capture device is opened anywhere. A test greps `src/` and `scripts/` for known input APIs (`sounddevice`, `pyaudio`, `AVCaptureDevice`, `avfoundation`), skipping only the path in `SCAN_EXCLUDE`.
 
 ## Testing Strategy
 
