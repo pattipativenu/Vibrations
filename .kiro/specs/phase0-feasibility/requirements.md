@@ -25,11 +25,12 @@ This spec covers three diagnostic, non-hardware-deciding pieces of Phase 0 feasi
 #### Acceptance Criteria
 
 1. THE Tone_Sweep SHALL detect the output device as the default output device reported by `system_profiler SPAudioDataType`, using its device name and its Transport value.
-2. WHEN the detected default output device does not have Transport "Built-in" and the device name `expected_device` (default "MacBook Air Speakers"), THE Tone_Sweep SHALL abort before any playback with an error that names the detected device name and Transport, including for external displays, AirPlay, Bluetooth, USB, and headphones.
+2. WHEN a default output device is detected AND it does not have Transport "Built-in" and the device name `expected_device` (default "MacBook Air Speakers"), THE Tone_Sweep SHALL abort before any playback with an error that names the detected device name and Transport, including for external displays, AirPlay, Bluetooth, USB, and headphones.
 3. WHEN the output is muted, THE Tone_Sweep SHALL abort before playing any tone.
 4. WHEN the output volume cannot be read, THE Tone_Sweep SHALL abort before playing any tone.
 5. IF a precondition check fails, THEN THE Tone_Sweep SHALL NOT switch the output device or unmute automatically.
 6. THE Tone_Sweep report SHALL label the device detection of Acceptance Criterion 1.1 as UNVERIFIED for Mac models other than Mac16,13.
+7. IF no default output device is detected, THEN THE Tone_Sweep SHALL abort before any playback with the error "no default output device detected", and SHALL NOT report it as a transport mismatch.
 
 ### Requirement 2: No microphone or input capture
 
@@ -101,6 +102,8 @@ This spec covers three diagnostic, non-hardware-deciding pieces of Phase 0 feasi
 2. IF no frequency is labelled as responding on an axis, THEN THE Tone_Sweep SHALL return no band for that axis and SHALL NOT substitute a default value for `W`, `f_lo`, or `f_hi`.
 3. WHEN no frequency is labelled as responding on any axis, THE Tone_Sweep SHALL report "no frequency visibly responds at these margins" and SHALL NOT compute `F_min` or a shift.
 4. THE Tone_Sweep SHALL report the widest single-axis band and, separately, the union of labelled points across axes.
+5. FOR ALL axes with a band, THE Tone_Sweep SHALL compute `F_min` and the shift `s` from that axis's own band, and FOR ALL axes without a band SHALL report "no band" and SHALL NOT compute or substitute any value for that axis.
+
 
 ### Requirement 8: Minimum slowdown factor computation
 
@@ -123,6 +126,10 @@ This spec covers three diagnostic, non-hardware-deciding pieces of Phase 0 feasi
 2. IF `(speech_hi - speech_lo) / F > f_hi - f_lo`, THEN THE Freqmap SHALL raise a band-too-narrow error reporting the required `F_min`.
 3. WHERE the shift mode is "center", THE Freqmap SHALL compute `s = (f_lo + f_hi)/2 - (speech_lo + speech_hi) / (2F)`.
 4. WHERE the shift mode is "low", THE Freqmap SHALL compute `s = f_lo - speech_lo / F`.
+5. IF the factor `F` is not finite or `F <= 0`, THEN THE Freqmap SHALL raise an invalid-factor error and SHALL NOT compute a shift.
+6. IF `speech_lo <= 0` or `speech_hi <= 0` or `speech_lo >= speech_hi`, THEN THE Freqmap SHALL raise an invalid-band error and SHALL NOT compute a shift.
+7. THE Freqmap SHALL perform the validations of Acceptance Criteria 9.5 and 9.6 before any shift computation.
+
 
 ### Requirement 10: Frequency-shift round-trip correctness
 
@@ -144,7 +151,9 @@ This spec covers three diagnostic, non-hardware-deciding pieces of Phase 0 feasi
 1. THE Tone_Sweep SHALL label every frequency in 10-300 Hz that was not played and measured in the current run as UNVERIFIED in the report.
 2. THE Tone_Sweep SHALL label `W`, `f_lo`, `f_hi`, `F_min`, and `s` as UNVERIFIED until a band is produced by a sweep run.
 3. THE Tone_Sweep report SHALL state how an UNVERIFIED item can be checked.
-4. THE Tone_Sweep SHALL NOT present a reporting-margin label, a band, or a factor recommendation as a pass/fail result for the project.
+4. THE Tone_Sweep SHALL NOT present any reporting-margin label as a pass/fail result for the project.
+5. THE Tone_Sweep SHALL NOT present any band as a pass/fail result for the project.
+6. THE Tone_Sweep SHALL NOT present any factor recommendation as a pass/fail result for the project.
 
 ### Requirement 12: Run artifact format
 

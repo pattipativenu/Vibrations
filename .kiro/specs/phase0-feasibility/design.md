@@ -135,7 +135,9 @@ def min_slowdown(W_hz: float, speech_lo: float = 300.0, speech_hi: float = 3000.
 def band_shift(f_lo: float, f_hi: float, F: float, mode: str = "center",
                speech_lo: float = 300.0, speech_hi: float = 3000.0) -> float:
     """Offset s in Hz so [speech_lo/F, speech_hi/F] + s lies inside [f_lo, f_hi].
-    Raises BandTooNarrow(F, F_min) when the slowed band is wider than f_hi - f_lo."""
+    Raises InvalidFactor if F is not finite or F <= 0, InvalidBand if
+    speech_lo <= 0, speech_hi <= 0 or speech_lo >= speech_hi (both checked first),
+    and BandTooNarrow(F, F_min) when the slowed band is wider than f_hi - f_lo."""
 ```
 
 ```pascal
@@ -147,7 +149,9 @@ END
 
 ALGORITHM bandShift(fLo, fHi, F, mode, speechLo, speechHi)
 BEGIN
-  ASSERT fLo < fHi AND F > 0
+  IF NOT finite(F) OR F <= 0 THEN RAISE InvalidFactor
+  IF speechLo <= 0 OR speechHi <= 0 OR speechLo >= speechHi THEN RAISE InvalidBand
+  ASSERT fLo < fHi
   IF (speechHi - speechLo) / F > (fHi - fLo) THEN RAISE BandTooNarrow
   IF mode = "low" THEN s <- fLo - speechLo / F
   ELSE s <- (fLo + fHi)/2 - (speechLo + speechHi) / (2 * F)
@@ -313,9 +317,9 @@ For any `W > 0` and speech band `lo < hi`, `min_slowdown(W, lo, hi) * W = hi - l
 **Validates: Requirements 8.1, 8.2**
 
 ### Property 2: Shifted band fits
-For `F >= F_min`, `[300/F, 3000/F] + band_shift(...)` lies inside `[f_lo, f_hi]`. For `F < F_min`, `BandTooNarrow` is raised.
+For `F >= F_min`, `[speech_lo/F, speech_hi/F] + band_shift(...)` lies inside `[f_lo, f_hi]`. For `F < F_min`, `BandTooNarrow` is raised. Invalid `F` or speech band raises before any shift is computed.
 
-**Validates: Requirements 9.1, 9.2, 9.3, 9.4**
+**Validates: Requirements 9.1, 9.2, 9.3, 9.4, 9.5, 9.6, 9.7**
 
 ### Property 3: Shift round trip
 `freq_shift(freq_shift(x, fs, s), fs, -s) ≈ x` for band-limited `x` (edges excluded).
@@ -325,12 +329,12 @@ For `F >= F_min`, `[300/F, 3000/F] + band_shift(...)` lies inside `[f_lo, f_hi]`
 ### Property 4: Band comes from labelled points
 `find_band` returns consecutive labelled grid points or `None`.
 
-**Validates: Requirements 7.1, 7.2, 7.3, 7.4**
+**Validates: Requirements 7.1, 7.2, 7.3, 7.4, 7.5**
 
 ### Property 5: No unmeasured output
 No code path outputs F_min or s without a band from the sweep. The labels never stop a run or block any other step.
 
-**Validates: Requirements 6.7, 7.2, 7.3, 8.3, 8.4, 11.2, 11.4**
+**Validates: Requirements 6.7, 7.2, 7.3, 7.5, 8.3, 8.4, 11.2, 11.4, 11.5, 11.6**
 
 ## Error Handling
 
@@ -338,11 +342,13 @@ No code path outputs F_min or s without a band from the sweep. The labels never 
 |---|---|
 | Default output device is not Transport "Built-in" with the expected name (external display, AirPlay, Bluetooth, USB, headphones) | Abort before any playback with a message naming the detected device name and Transport. Never auto-switch |
 | Output muted, or volume unreadable | Abort before playing. Never unmute automatically |
+| No default output device detected | Abort before any playback with "no default output device detected". Not reported as a transport mismatch |
+| `F` not finite or `F <= 0`; `speech_lo <= 0`, `speech_hi <= 0` or `speech_lo >= speech_hi` | `InvalidFactor` or `InvalidBand` raised before any shift is computed |
 | Sensor missing (`IMU.available()` false) | `SensorMissing`, nothing played |
 | `PermissionError` from macimu | Report that the in-process patch did not apply. Do not suggest sudo |
 | No samples within 5 s of start, or measured fs more than `fs_tolerance` (default 0.05) from `expected_fs_hz` (default 805, measured 804.9 on this device), or nonpositive dt | Mark the run invalid, do not analyse |
 | `afplay` fails, Ctrl-C, or any exception | Stop capture, restore previous volume, keep partial data marked incomplete |
-| No labelled frequency | Report "none visibly responds at these margins". Not an error. No F_min, 40x unchanged |
+| No labelled frequency | Report "no frequency visibly responds at these margins". Not an error. No F_min, 40x unchanged |
 | Slowed band wider than W | `BandTooNarrow` with the F_min needed |
 
 No input stream or capture device is opened anywhere. A test greps `src/` and `scripts/` for known input APIs (`sounddevice`, `pyaudio`, `AVCaptureDevice`, `avfoundation`), skipping only the path in `SCAN_EXCLUDE`.
@@ -356,8 +362,10 @@ No hardware needed.
 - `tone_snr`: seeded synthetic 805 Hz series, sine plus Gaussian noise at 0.7 mg std (within the reference range). A strong tone is labelled, noise alone gives about 0 dB, a 3f harmonic is reported separately.
 - `label_responses`, `find_band`: hand-built cases with gaps, a single point, empty, multiple runs.
 - `min_slowdown`, `band_shift`: exact values, `BandTooNarrow`, shifted band inside `[f_lo, f_hi]`.
+- `band_shift` validation: F = 0, -1, inf and NaN raise `InvalidFactor`. A speech band with lo >= hi or a non-positive edge raises `InvalidBand`.
+- Partial axes: one axis has a band and the others do not. `F_min` and `s` are computed for that axis only; the others report "no band".
 - `freq_shift`: section 4.
-- Preconditions: mocked `audio_state` (headphones, muted, sensor missing). Nothing played, volume restored.
+- Preconditions: mocked `audio_state` (headphones, muted, sensor missing, no default output device detected). Nothing played, volume restored.
 
 ## Verified vs unverified
 
@@ -372,7 +380,7 @@ No hardware needed.
 | W, f_lo, f_hi, F_min, s | UNVERIFIED | Sweep output and `freqmap.py` |
 | Whole 300-3000 Hz band needed | ASSUMPTION | Thin slice |
 | Constant-Hz shift tolerated by Whisper | UNVERIFIED | Thin slice |
-| Reporting margins 10 dB / 6 dB, 15 s dwell, nperseg 2048, 5% fs tolerance | PROPOSAL | User to confirm |
+| Reporting margins 10 dB / 6 dB, 15 s dwell, nperseg 2048, configurable fs_tolerance (default 0.05) | PROPOSAL | User to confirm |
 | Welch on regridded vs raw timestamps equal | UNVERIFIED | One comparison on `run_20261202_160757.csv` |
 | Any F other than 40 | Needs user approval | `tech.md` fixed constant |
 
