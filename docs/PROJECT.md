@@ -35,8 +35,16 @@ external speaker, different volume/placement.
 - Pilot only, no 20x3 benchmark. Controls stay in every benchmark.
 - Replay site is built from recorded sessions only. No fake live mode.
 
+## Closed items (2026-12-02)
+- "MacBook AirSpeakers": a display wrap on the user's side, not a project bug. All artifacts say "MacBook Air Speakers".
+- Short tone segments (0.9: tone_80, tone_140; 0.3: tone_30, tone_110): the tone audio is full length in the
+  sensor; `afplay` exited sooner after the audio ended. Cause of the varying exit delay UNVERIFIED. No effect on
+  results (the 9 s analysis window lies inside the tone).
+- Regridded vs raw timestamps: at most 0.28 dB difference, but only on `runs/tone/run_20261202_160757.csv`
+  (12 irregular intervals). Not checked on the sweep runs (about 110-120 irregular intervals each).
+
 ## Open questions
-- Deadline (decides scope). Hosting service for the site.
+- Hosting service for the site.
 - Is a smaller factor than 40x allowed? (needs user approval; 40x is a fixed constant)
 - Why the sensor shows harmonics but not the fundamentals (UNVERIFIED).
 
