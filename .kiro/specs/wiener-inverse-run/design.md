@@ -1,0 +1,368 @@
+# Design Document: wiener-inverse-run
+
+## Overview
+
+One new Run_Variable is tested on one MacBook Air M4: the z-axis reconstruction applies a
+coherence-gated Wiener inverse whose transfer function H comes from a separate calibration capture.
+Playback is identical to the Previous_Real_Run (40x, s = +73.75 Hz, peak 0.9, volume 100, same two
+sentences, same bed/fan surface text, laptop not moved). The official verdict of that run stays
+"no signal observed"; this run is its own result.
+
+Order of work, enforced by code (each arrow is a refusal if the earlier step is missing):
+
+```
+Software_Precheck (simulated, no hardware)  ->  Calibration_Capture (plays, user-confirmed)
+  ->  freeze H + pre-register  ->  speech runs silent1, A1, A2, silent2, B (plays, user-confirmed)
+  ->  align -> Wiener on z -> transcribe (VAD on) -> Signal_Rules on z -> report
+```
+
+Both playing steps are run by the user with `--i-am-hands-off`. The agent never passes that flag and
+runs no playing command (`.kiro/steering/tech.md`). Every command that plays has a `--dry-run`.
+
+Reused unchanged: `tone_response` (`Capture`, `Hardware`, `audio_state`, `check_playback_preconditions`,
+`validity_problem`, `regrid`), `freqmap`, `source` (Played_WAV cache and SHA-256), `scoring`,
+`transcribe` (provenance), `swcontrol.gate_ok`. Extended, not duplicated: `reconstruct`, `runs`,
+`controlled`. New: `wiener.py`, `calibration.py`, `wiener_precheck.py`. The exploratory post-hoc script
+`scripts/posthoc_controlled_analysis.py` stays unchanged as a record; its matched-filter and spectra
+logic is ported once into `wiener.py`.
+
+## Decisions needing approval
+
+- **D1 (clarifies Req 6.1): the precheck simulates its own calibration.** The 0.5 gate needs
+  coherence values, and "does not use Frozen_H" leaves none. The precheck therefore passes a simulated
+  chirp through the synthetic H with the same noise, estimates `H_hat` and `Cxy` with the same
+  `estimate_frozen_h` code, and inverts the simulated speech captures with that `H_hat`. This tests the
+  estimator, the gate and the inverse together. Alternative: invert with the exact synthetic H and
+  coherence 1 everywhere, which tests only the inverse arithmetic and makes the gate trivial.
+- **D2: the inverse runs in the STFT domain on the same grid as H.** `scipy.signal.stft/istft`, Hann,
+  nperseg 805, noverlap 402. H, Cxy and lambda are then used bin for bin with no interpolation. The
+  post-hoc analysis instead used one whole-capture FFT with real/imaginary interpolation of H, which
+  mixes a 1 Hz grid with a ~0.011 Hz grid. D2 is a different procedure from the post-hoc one, so the
+  precheck is what validates it. Alternative: reproduce the post-hoc procedure exactly.
+- **D3: the calibration stimulus is one slow linear chirp per repeat, not a multisine.** A 1 Hz-spaced
+  multisine is periodic with period 1 s, so the +-3000 ms lag search (Req 2.5) would have seven equal
+  peaks. Chirp: 78 -> 152 Hz (covers 81.25-148.75 Hz with 3 Hz margin), 20 s, 0.5 s ramps, peak 0.9,
+  16 kHz float WAV like the speech Played_WAVs, 5 repeats (one `afplay` each).
+- **D4: the lag is the peak of the absolute normalized correlation, pre-registered.** This is the rule
+  the post-hoc analysis used. The signed correlation, the lag of the correlation envelope (Hilbert
+  magnitude) and the 95% peak width are recorded as diagnostics only. Integer-sample alignment leaves a
+  phase error of up to `pi f / fs` = 0.58 rad (33 deg) at 148.75 Hz (arithmetic), and a lag one carrier
+  cycle off (~8.7 ms at 115 Hz) is possible. A2's flipped sign (-0.80391) in the post-hoc run is
+  consistent with that, but its cause is UNVERIFIED.
+- **D5: silent runs use sentence A's Played_WAV for lambda as well as for timing.** Silent runs play
+  digital silence, so their own Played_WAV PSD is zero and `lambda = Pnn / Pxx` is undefined. Using A's
+  PSD gives the silent runs exactly the inverse that A1 gets. The numerator stays the calibration
+  silence (Req 4.7).
+- **D6: the precheck noise is a wrapped stream.** silent1 and silent2 playback windows are ~92 s each
+  (~184 s), but A, B and silence need 91.3 + 102.0 + 91.3 s plus the negative-control inputs. Each input
+  takes a contiguous segment of the concatenated stream (silent1 then silent2) at a recorded offset,
+  wrapping around when it runs out. Reused noise is disclosed in the precheck file.
+- **D7: one chosen precheck SNR, fixed in code: +10 dB in the 81.25-148.75 Hz band** (a chosen value,
+  not a measured one). The gate accepts a saved pass only if its SNR equals this constant. Changing it
+  is a design change, not a rerun. Every precheck attempt is saved, so a failed attempt cannot be
+  silently replaced.
+- **D8 (Req 3.3 and 8.5 wording): the surface of the Previous_Real_Run was logged.** Its manifests
+  record "On a bed in my bedroom, on a soft surface; lid open; fan running in the room; setup details
+  not otherwise logged (unknown)". Only the earlier slice and sweeps had no logged surface. The
+  requirements say "never logged for the Previous_Real_Run", which is inaccurate. The design implements
+  the disclosure as a fixed string; proposed wording: "A Calibration_Capture was taken before the speech
+  runs. The surface text is identical to the Previous_Real_Run's recorded text; placement beyond that
+  text was not logged, so unchanged placement is the user's statement, UNVERIFIED." The requirements
+  need an edit for this, which I have not made.
+- **R1 (risk, not a decision): the alignment uses the known Played_WAV.** In a real eavesdropping
+  setting the playback is unknown. The lag is one integer per capture and the report says so, but a
+  matched filter selects the lag that best fits the true signal. Alternative: the saved `play_start`
+  marker plus a fixed median calibration lag, which uses no speech information.
+
+## Architecture
+
+```mermaid
+flowchart TD
+  PC[wiener_precheck: synthetic H + chirp + saved silent noise] --> PK[(wiener_precheck/key.json)]
+  PK -->|pass, SNR = +10 dB| CAL
+  CAL[calibration.run_calibration: >=20 s silence, then 5 chirp repeats] --> CD[(calibration run dir, kind=calibration)]
+  CD --> FH[wiener.estimate_frozen_h: align each repeat, average Pxy and Pxx, H and Cxy]
+  FH --> FZ[(frozen_h.npz + sha256)]
+  FZ --> PR[(prereg.json written before first speech playback)]
+  PR --> RUN[controlled.run_controlled with Wiener reconstruction]
+  RUN --> AL[wiener.match_lag per capture, lags recorded]
+  AL --> WZ[wiener.wiener_z on z only, gate 0.5, lambda from calibration silence]
+  WZ --> RC[reconstruct: inverse shift -s, speech band-limit, x40, 16 kHz]
+  RC --> TR[transcribe: provenance, VAD on]
+  TR --> SC[scoring.signal_rules on z; x, y, pc1 exploratory]
+```
+
+## Sequence: speech run
+
+```mermaid
+sequenceDiagram
+  actor U as User
+  participant CLI as scripts/loopback.py wiener-run
+  participant R as runs.py
+  participant W as wiener.py
+  participant C as controlled.py
+  U->>CLI: wiener-run --surface "<same bed/fan text>" --i-am-hands-off
+  CLI->>R: pinned previous run (exact dirs), one-variable check on reconstruction
+  CLI->>W: precheck pass present? frozen H present and matches surface, volume, peak?
+  CLI->>W: write prereg.json (gate, band, lambda rule, lag window, hashes, commit)
+  loop silent1, A1, A2, silent2, B
+    CLI->>C: preconditions, volume 100, countdown, capture, play, restore volume
+    C->>W: match_lag(z, Played_WAV) then wiener_z with frozen H and lambda
+    C->>C: reconstruct, transcribe (VAD on), score
+  end
+  C-->>U: Signal_Rules on z, diagnostics, disclosures
+```
+
+## Components and Interfaces
+
+### `src/vibrations/wiener.py` (new)
+
+```python
+BAND = (81.25, 148.75)
+NPERSEG, NOVERLAP, WINDOW, DETREND = 805, 402, "hann", "linear"
+GATE = 0.5                       # pre-registered
+LAG_SEARCH_S = 3.0               # pre-registered
+MIN_SILENT_S = 20.0              # Req 1.5
+
+@dataclass(frozen=True)
+class Lag:
+    samples: int; ms: float; corr_signed: float; corr_abs: float
+    z_score: float; width95_ms: float; envelope_lag_ms: float
+
+@dataclass(frozen=True)
+class FrozenH:
+    f: np.ndarray; H: np.ndarray; C: np.ndarray        # 1 Hz grid, complex H
+    Pnn_silent: np.ndarray                              # calibration silent segment PSD
+    lags: list[Lag]; source_dir: str; sha256: str
+
+def to_sensor_grid(played: np.ndarray, t: np.ndarray, t0: float, lag_samples: int = 0) -> np.ndarray: ...
+def match_lag(z: np.ndarray, x: np.ndarray, rate: float, search_s: float = LAG_SEARCH_S) -> Lag: ...
+def estimate_frozen_h(cal_dir: str) -> FrozenH: ...          # refuses any dir that is not kind=calibration
+def lambda_of(Pnn: np.ndarray, Pxx_speech: np.ndarray) -> np.ndarray: ...
+def wiener_z(y: np.ndarray, rate: float, fh: FrozenH, lam: np.ndarray, gate: float = GATE) -> np.ndarray: ...
+def reconstruct_wiener(t, xyz, played_ref, fh, p: ReconParams) -> tuple[dict, list[Lag], float]: ...
+```
+
+```pascal
+ALGORITHM estimateFrozenH(calDir)
+BEGIN
+  ASSERT manifest(calDir).kind = "calibration" AND silent segment >= 20 s
+  Pnn <- welch(silent z segment)                         // same Welch settings everywhere
+  FOR each repeat r DO
+    x_r <- to_sensor_grid(chirp WAV)                     // band-limit, np.interp onto sensor time
+    lag_r <- match_lag(z_r, x_r, +-3000 ms) ; record lag_r
+    (x_r, y_r) <- overlap of x_r and z_r shifted by lag_r
+    Pxx_r <- welch(x_r) ; Pxy_r <- csd(x_r, y_r) ; Pyy_r <- welch(y_r)
+  END FOR
+  Pxx <- mean(Pxx_r) ; Pxy <- mean(Pxy_r) ; Pyy <- mean(Pyy_r)    // average spectra, never time series
+  H <- Pxy / Pxx ; C <- |Pxy|^2 / (Pxx * Pyy)
+  RETURN FrozenH(H, C, Pnn, lags, calDir, sha256)
+END
+
+ALGORITHM wienerZ(y, fh, lam, gate)                       // y: z aligned by its own lag, band-limited
+BEGIN
+  Y <- stft(y, hann, 805, 402)                            // bins on the same 1 Hz grid as H
+  FOR each bin k in BAND DO
+    IF fh.C[k] >= gate THEN Xhat[k] <- Y[k] * conj(fh.H[k]) / (|fh.H[k]|^2 + lam[k])
+    ELSE Xhat[k] <- 0
+  END FOR
+  RETURN istft(Xhat)
+END
+```
+
+`lam[k] = fh.Pnn_silent[k] / Pxx_speech[k]`, where `Pxx_speech` is the Welch PSD (same settings) of the
+Played_WAV on the sensor grid, as stored (float32, peak 0.9, not renormalized), so `lam`, `|H|^2`
+and the chirp share one amplitude scale. For silent runs the Played_WAV is sentence A's (D5).
+
+### `src/vibrations/calibration.py` (new)
+
+```python
+def make_chirp(f0=78.0, f1=152.0, dur_s=20.0, sr=16000, peak=0.9, ramp_s=0.5) -> np.ndarray: ...
+def run_calibration(hw: tr.Hardware, surface: str, n_repeats: int = 5, root=RN.ROOT, log=print) -> str: ...
+```
+
+Run order inside one capture: 3 s countdown, 5 s baseline, **>= 20 s silent segment with no playback**,
+then 5 x (`afplay` chirp, 3 s tail). Segment marks are saved (`silent`, `repeat_1` ... `repeat_5`) with
+raw `sensor.csv`. Manifest `kind = "calibration"`, so `runs.previous_real_run` never selects it.
+Preconditions, volume restore on every exit path and validity checks are the controlled run's.
+
+### `src/vibrations/wiener_precheck.py` (new)
+
+```python
+PRECHECK_SNR_DB = 10.0           # chosen (D7)
+def synthetic_h(f: np.ndarray) -> np.ndarray: ...     # fixed, non-flat
+def run_precheck(root=RN.ROOT, run=subprocess.run, log=print) -> dict: ...
+def precheck_ok(root=RN.ROOT) -> tuple[bool, str]: ...
+```
+
+`synthetic_h` is magnitude 1 with a +6 dB bump at 100 Hz, a -9 dB dip at 125 Hz and a gentle tilt of
+-3 dB across the band, with phase `-2 pi f 0.012 s` plus a fixed second-order all-pass. These numbers
+are chosen and are written to the precheck file first.
+
+```pascal
+ALGORITHM runPrecheck()
+BEGIN
+  params <- {synthetic H spec, SNR = +10 dB, noise files by exact path, wrap offsets, seeds}
+  WRITE params to wiener_precheck/<key>.json ; record sha256(params)      // before anything runs
+  FOR input IN {A, B, silence} DO
+    x <- shifted Played_WAV ; y_clean <- applyH(x, synthetic H) ; y <- y_clean + noise at +10 dB (band)
+  END FOR
+  chirp_y <- applyH(chirp) + noise ; fh_hat <- estimate_frozen_h(simulated calibration)      // D1
+  lambda numerator <- precheck noise PSD (precheck only; Req 6.8)
+  results <- inverse(A, B, silence) -> reconstruct -> transcribe -> signal_rules on z
+  negative <- inverse(noise only for A, B, silence) -> reconstruct -> transcribe -> signal_rules on z
+  passed <- results meet signal rules AND negative control does NOT meet them
+  APPEND outcome, label "simulated; noise from saved silent captures, not the calibration silent segment"
+END
+```
+
+`precheck_ok` is true only if a saved file exists whose SNR equals `PRECHECK_SNR_DB`, whose params hash
+still matches the hash recorded before the run, and whose outcome is a pass.
+
+### Extensions to existing modules
+
+- `runs.py`: `RunVariables` gains `reconstruction: str = "band-limit-and-shift"` (last field, defaulted,
+  so the pinned manifests still load). `KINDS` gains `"calibration"`. New
+  `pinned_previous_run(dirs: dict) -> tuple[str, RunVariables, list[str]]` takes the exact directories
+  of the pinned run (listed in the glossary of the requirements), checks each exists with `kind` real,
+  `status` complete, the expected `created` stamp, `shift_params.s_hz` 73.75 and identical
+  `run_variables`, and refuses otherwise. No glob.
+- `reconstruct.py`: `write_recon` iterates `cands` instead of `CANDIDATES`, so a diagnostic
+  `z_prev` (the previous z) can be written beside x, y, z (Wiener), pc1. `ReconParams` is unchanged.
+- `controlled.py`: `ControlledPlan` gains `reconstruction`; `run_controlled` takes an optional
+  `recon_fn` (default: the existing call). `build_plan` takes `previous=` from `pinned_previous_run`.
+  The disclosure strings (D8) are added to the manifest and to the one-variable caveat.
+- `scripts/loopback.py`: subcommands `wiener-precheck` (software only), `calibrate` and `wiener-run`
+  (play; require `--i-am-hands-off`, support `--dry-run`, refuse placeholder surfaces).
+
+## Data Models
+
+Calibration manifest (`kind: "calibration"`): `stimulus` (path, sha256, f0, f1, dur_s, peak),
+`segments` (`silent`, `repeat_1`..`repeat_5` as `[start_idx, end_idx]`), `lags` (one `Lag` per repeat),
+`audio_before`, `audio_used`, `run_variables` (volume, peak, surface), `sensor`, `status`,
+`status_reason`. `frozen_h.npz`: `f`, `H`, `C`, `Pnn_silent`, Welch settings, `source_dir`, `sha256`.
+
+`prereg.json`, written before the first speech playback and re-verified before every reconstruction:
+
+```json
+{
+  "primary_axis": "z", "signal_rules": "loopback-pipeline Req 11.5 (a)(b)(c)",
+  "gate": 0.5, "band_hz": [81.25, 148.75], "lag_search_s": 3.0,
+  "welch": {"window": "hann", "nperseg": 805, "noverlap": 402, "detrend": "linear"},
+  "lambda_rule": "silent calibration segment PSD / Played_WAV PSD; silent runs use sentence A's",
+  "inverse": "STFT-domain Wiener on z only; x, y, pc1 previous reconstruction",
+  "frozen_h_sha256": "...", "precheck_file": "...", "precheck_sha256": "...",
+  "previous_real_run": {"summary": "runs/loopback/20261203_123258_703669_controlled_summary", "dirs": {}},
+  "git_commit": "...", "git_dirty": false, "written_before_first_playback": true
+}
+```
+
+Speech-run manifests add `reconstruction`, `lag` (every field of `Lag`), `prereg_sha256`,
+`frozen_h_sha256`, `calibration_dir`, `disclosures`, and the real/simulated label. Fields are format
+placeholders until a run writes them.
+
+## Error Handling
+
+| Condition | Response |
+|---|---|
+| Precheck missing, SNR differs from the constant, params hash changed, outcome not a pass, or negative control met the signal rules | `PlanRefused`; no calibration or speech playback (Req 6.3, 6.7) |
+| Calibration silent segment missing or under 20 s | Refuse `wiener_z` (Req 4.7) |
+| A speech or silent run supplied as the lambda numerator source | `ValueError` before any computation (Req 4.7) |
+| `estimate_frozen_h` called on a dir that is not `kind: calibration`, or on a speech capture | `ValueError` (Req 2.1, 2.3) |
+| Calibration surface, volume or peak differs from the speech plan | Refuse `wiener-run` (Req 2.4) |
+| Pinned previous-run directory missing, not complete real, or variables inconsistent | `PlanRefused`, no fallback to a glob (Req 3.3) |
+| More than one counted Run_Variable change | `PlanRefused` (loopback-pipeline Req 14.3) |
+| `prereg.json` missing, or gate, band, lambda rule or lag window differs from it at reconstruction | Refuse reconstruction and transcription (Req 4.4) |
+| Chirp repeat lag at the edge of +-3000 ms, or repeat correlation z-score below 5 | Repeat flagged in the manifest and excluded from the average, with the exclusion recorded; fewer than 3 usable repeats refuse the freeze |
+| Wrong output device, muted, volume unreadable, no sensor samples, rate out of tolerance | Same aborts as the controlled run; capture stopped, volume restored |
+| Real `Hardware` under pytest | `RealHardwareInTests` (existing guard) |
+
+The z-score floor of 5 and the 3-repeat minimum are proposals; the earlier matched-filter z-scores
+were 10.7-11.0 for speech runs and 3.8-5.8 for nulls.
+
+## Correctness Properties
+
+### Property 1: Calibration recovers a known H
+For a simulated chirp through a known H with integer-sample delays and jittered start lags,
+`estimate_frozen_h` returns `|H|` within 0.5 dB and phase within 5 degrees on bins with `C >= 0.9`.
+With non-integer delays the phase error is bounded by `pi f / fs`.
+
+**Validates: Requirements 2.1, 2.5**
+
+### Property 2: Noiseless inverse recovers the input
+With `lambda -> 0`, the gate open and a noiseless `y = H x`, `wiener_z` returns `x` in 81.25-148.75 Hz
+within 1e-2 relative RMS (chosen).
+
+**Validates: Requirements 4.1**
+
+### Property 3: The gate zeroes low-coherence bins
+Every bin with `C < 0.5` contributes exactly zero to the output spectrum.
+
+**Validates: Requirements 4.1, 4.4**
+
+### Property 4: Speech lag never reaches H
+`estimate_frozen_h` accepts only a calibration directory, and its output is unchanged by any speech
+or silent lag.
+
+**Validates: Requirements 2.1, 2.3, 4.6**
+
+### Property 5: Lambda numerator provenance
+The numerator is the calibration silent segment, at least 20 s; any other source or a shorter segment
+is refused; silent speech runs never supply it.
+
+**Validates: Requirements 1.5, 4.7**
+
+### Property 6: Precheck integrity
+The precheck's synthetic H, SNR and noise paths are in the file and hashed before it runs; any later
+change makes `precheck_ok` false; a negative control that meets the signal rules fails the precheck;
+the precheck module does not import or read `FrozenH` from a real calibration.
+
+**Validates: Requirements 6.1, 6.2, 6.3, 6.5, 6.6, 6.7, 6.8**
+
+### Property 7: One counted variable
+Against the pinned previous run, the only counted change is `reconstruction`; the calibration is not a
+Run_Variable; a mismatched pin refuses the plan; the disclosure text is in the manifest.
+
+**Validates: Requirements 3.3, 6.4, 8.5**
+
+### Property 8: No playback without the prerequisites
+No code path reaches `play` unless the precheck pass, the frozen H, the matching calibration surface,
+volume and peak, the pre-registration and the one-variable check all hold.
+
+**Validates: Requirements 1.3, 2.4, 6.3**
+
+### Property 9: Pre-registration is immutable
+Changing the gate, band, lambda rule or lag window after `prereg.json` is written makes reconstruction
+refuse.
+
+**Validates: Requirements 4.4, 5.2**
+
+### Property 10: Provenance and scoring
+Whisper receives only listed Recon_WAVs; the verdict uses z only, and x, y, pc1 appear only as
+exploratory.
+
+**Validates: Requirements 4.2, 4.5, 5.1, 5.3, 5.4**
+
+## Testing Strategy
+
+- Fake hardware only (`Hardware` guard); no `afplay`, sensor or real Whisper in unit tests. Whisper is
+  faked for provenance and scoring tests.
+- `hypothesis` for Properties 1, 2, 3, 5 and 9 over seeded synthetic signals; example tests for
+  Properties 4, 6, 7, 8 and 10.
+- The precheck itself (`wiener-precheck`) runs real Whisper on simulated data, not under pytest.
+- `--dry-run` prints the pinned run, the one-variable result, the precheck status, the frozen-H status
+  and the files it would write, and plays nothing.
+- Regression: existing 309 tests keep passing; `RunVariables` stays loadable from the pinned manifests.
+
+## Verified vs unverified
+
+| Item | Status | Check |
+|---|---|---|
+| Pinned run's five dirs match the post-hoc inputs | VERIFIED (summary lists them) | `runs/loopback/20261203_123258_703669_controlled_summary` |
+| Pinned run logged its surface text | VERIFIED (manifests) | D8 |
+| Matched-filter lag is stable to a carrier cycle | UNVERIFIED (A2 sign flip) | Calibration lags, envelope lag diagnostic |
+| H at chirp level (peak 0.9, flat) equals H at speech level (lower per-bin power) | UNVERIFIED | 0.9 vs 0.3 sweep differences were mostly under the linear 9.5 dB |
+| H is stable between the calibration and the speech runs | UNVERIFIED | No second calibration is planned |
+| STFT-domain inverse matches the post-hoc whole-FFT results | UNVERIFIED (D2) | Precheck, then the run |
+| Bed and fan effects | UNVERIFIED, not varied | A later one-variable run |
+| Success on one session | Not proof of a general method | Req 8.2 |
