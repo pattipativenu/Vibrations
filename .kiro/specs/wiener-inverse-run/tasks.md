@@ -43,8 +43,8 @@ volume 100, same sentences, same bed/fan surface text, laptop not moved). The co
     - **Validates: Requirements 3.3, 6.4, 8.5**
   - [x] 1.4 Run the full suite; commit only if pytest exits 0
 
-- [ ] 2. Alignment and the frozen transfer function (`src/vibrations/wiener.py`, new)
-  - [ ] 2.1 Write the failing tests first (`tests/test_wiener_h.py`)
+- [x] 2. Alignment and the frozen transfer function (`src/vibrations/wiener.py`, new)
+  - [x] 2.1 Write the failing tests first (`tests/test_wiener_h.py`)
     - `to_sensor_grid`: a 16 kHz band-limited WAV lands on the sensor grid within 1e-3 relative error; the lag shifts it by whole samples
     - `match_lag`: recovers a known integer delay within the +-3000 ms window; returns `Lag` with signed correlation, absolute correlation, z-score, 95% peak width and envelope lag; a pure-noise input gives a low z-score; a sign-flipped copy reports the negative signed correlation at the same lag
     - `estimate_frozen_h` on simulated repeats through a known H with integer delays and jittered start lags recovers `|H|` within 0.5 dB and phase within 5 degrees on bins with `C >= 0.9`; with non-integer delays the phase error is within `pi f / fs`
@@ -55,16 +55,16 @@ volume 100, same sentences, same bed/fan surface text, laptop not moved). The co
     - `frozen_h.npz` saves and reloads with the same sha256
     - Run them and record that they fail
     - _Requirements: 2.1, 2.2, 2.3, 2.5, 4.6_
-  - [ ] 2.2 Implement `to_sensor_grid`, `match_lag`, `estimate_frozen_h`, `save_frozen_h`, `load_frozen_h`
+  - [x] 2.2 Implement `to_sensor_grid`, `match_lag`, `estimate_frozen_h`, `save_frozen_h`, `load_frozen_h`
     - Port the matched-filter and spectra logic from `scripts/posthoc_controlled_analysis.py` once; that script stays unchanged
     - Welch/CSD/coherence settings: Hann, nperseg 805, noverlap 402, linear detrend
     - _Requirements: 2.1, 2.2, 2.3, 2.5, 4.6_
-  - [ ] 2.3 Property tests (hypothesis, seeded)
+  - [x] 2.3 Property tests (hypothesis, seeded)
     - **Property 1: Calibration recovers a known H**
     - **Validates: Requirements 2.1, 2.5**
     - **Property 4: Speech lag never reaches H**
     - **Validates: Requirements 2.1, 2.3, 4.6**
-  - [ ] 2.4 Run the full suite; commit only if pytest exits 0
+  - [x] 2.4 Run the full suite; commit only if pytest exits 0
 
 - [ ] 3. Lambda, the inverse, and the candidates (`wiener.py`, `reconstruct.py`)
   - [ ] 3.1 Write the failing tests first (`tests/test_wiener_inverse.py`)
