@@ -1,0 +1,15 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "audit-prompts",
+      "trigger": "UserPromptSubmit",
+      "description": "Append one JSON line per user prompt to runs/audit/prompts.jsonl (from USER_PROMPT). Never blocks.",
+      "action": {
+        "type": "command",
+        "command": "python3 scripts/hooks/audit_prompts.py"
+      },
+      "timeout": 10
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "guard-frozen-files",
+      "trigger": "PreToolUse",
+      "description": "Block writes to frozen_h.npz, prereg.json, runs/, and the precheck-hashed wiener.py, wiener_precheck.py, reconstruct.py.",
+      "matcher": "write",
+      "action": {
+        "type": "command",
+        "command": "python3 scripts/hooks/guard_frozen_files.py"
+      },
+      "timeout": 10
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "snapshot-tasks-before-compaction",
+      "trigger": "PreCompact",
+      "description": "Before compaction, save every spec tasks.md plus session info to runs/audit/tasks_<time>.md.",
+      "action": {
+        "type": "command",
+        "command": "python3 scripts/hooks/snapshot_tasks.py"
+      },
+      "timeout": 10
+    }
+  ]
+}

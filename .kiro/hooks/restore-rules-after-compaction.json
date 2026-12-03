@@ -1,0 +1,15 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "restore-rules-after-compaction",
+      "trigger": "PostCompact",
+      "description": "After compaction, print the hard rules from .kiro/steering/safety-rules.md (under 3,000 characters).",
+      "action": {
+        "type": "command",
+        "command": "python3 scripts/hooks/restore_rules.py"
+      },
+      "timeout": 10
+    }
+  ]
+}

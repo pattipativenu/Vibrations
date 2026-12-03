@@ -1,0 +1,16 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "audit-commands",
+      "trigger": "PostToolUse",
+      "description": "Append one JSON line per agent shell command to runs/audit/commands.jsonl. Never blocks.",
+      "matcher": "shell",
+      "action": {
+        "type": "command",
+        "command": "python3 scripts/hooks/audit_commands.py"
+      },
+      "timeout": 10
+    }
+  ]
+}

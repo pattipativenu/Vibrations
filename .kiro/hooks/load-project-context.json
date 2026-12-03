@@ -1,0 +1,15 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "load-project-context",
+      "trigger": "SessionStart",
+      "description": "At session start, print the head of docs/PROJECT.md, the last 5 commits, git status and a pointer to the hard rules (under 3,000 characters).",
+      "action": {
+        "type": "command",
+        "command": "python3 scripts/hooks/load_project_context.py"
+      },
+      "timeout": 30
+    }
+  ]
+}

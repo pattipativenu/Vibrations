@@ -1,0 +1,16 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "guard-playback",
+      "trigger": "PreToolUse",
+      "description": "Block playback commands (calibrate, wiener-run, --i-am-hands-off, afplay, osascript) and every shell call while runs/.capture_lock exists.",
+      "matcher": "shell",
+      "action": {
+        "type": "command",
+        "command": "python3 scripts/hooks/guard_playback.py"
+      },
+      "timeout": 10
+    }
+  ]
+}

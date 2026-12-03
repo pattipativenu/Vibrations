@@ -1,0 +1,15 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "test-after-task",
+      "trigger": "PostTaskExec",
+      "description": "After each spec task run uv run pytest -q, record runs/audit/pytest_last.json and print a one-line result. Skips while runs/.capture_lock exists.",
+      "action": {
+        "type": "command",
+        "command": "python3 scripts/hooks/run_pytest_after_task.py"
+      },
+      "timeout": 600
+    }
+  ]
+}
