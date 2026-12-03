@@ -11,7 +11,7 @@ MANIFEST = "manifest.json"
 ROOT = "runs/loopback"
 SLICE_ROOT = "runs/slice"
 UNKNOWN = "unknown"
-KINDS = ("real", "simulated")
+KINDS = ("real", "simulated", "calibration")
 STATUS_COMPLETE, STATUS_INCOMPLETE, STATUS_INVALID = "complete", "incomplete", "invalid"
 SHIFT_NOTE = "derived from one sweep per amplitude"
 # Req 10.1 fields every finished real or simulated run manifest must contain.
@@ -84,9 +84,65 @@ class RunVariables:
     peak: float
     volume: int | str
     surface: str
+    reconstruction: str = "band-limit-and-shift"   # wiener-inverse-run Wiener_Variable
 
     def record(self) -> dict:
         return asdict(self)
+
+
+# wiener-inverse-run: the user-authorized hands-off controlled 40x run, pinned by exact path.
+PINNED_PREVIOUS_RUN = {
+    "summary": "runs/loopback/20261203_123258_703669_controlled_summary",
+    "silent1": "runs/loopback/20261203_122239_816656_silent1",
+    "A1": "runs/loopback/20261203_122445_151074_A1",
+    "A2": "runs/loopback/20261203_122645_492662_A2",
+    "silent2": "runs/loopback/20261203_122844_050825_silent2",
+    "B": "runs/loopback/20261203_123043_065807_B",
+}
+PINNED_CAPTURES = ("silent1", "A1", "A2", "silent2", "B")
+PINNED_S_HZ = 73.75
+WIENER_RECONSTRUCTION = "coherence-gated Wiener inverse"
+WIENER_DISCLOSURE = ("A Calibration_Capture was taken before the speech runs. The surface text is "
+                     "identical to the Previous_Real_Run's recorded text; placement beyond that "
+                     "text was not logged, so unchanged placement is the user's statement, "
+                     "UNVERIFIED.")
+
+
+def _expected_created(run_dir: str) -> str:
+    return "_".join(os.path.basename(os.path.normpath(run_dir)).split("_")[:3])
+
+
+def pinned_previous_run(dirs: dict | None = None) -> tuple[str, "RunVariables", list[str]]:
+    """The pinned Previous_Real_Run from exact directories (no glob).
+
+    Refuses if any directory is missing, not kind real, not complete, has a created stamp that
+    differs from its directory name, a shift other than 73.75 Hz, or capture run variables that
+    differ from each other. Returns (summary_dir, RunVariables, notes).
+    """
+    dirs = dict(PINNED_PREVIOUS_RUN if dirs is None else dirs)
+    rvs = []
+    for label in ("summary",) + PINNED_CAPTURES:
+        d = dirs.get(label)
+        if not d or not os.path.exists(manifest_path(d)):
+            raise PlanRefused(f"pinned previous run: {label} directory missing ({d})")
+        m = json.load(open(manifest_path(d)))
+        if m.get("kind") != "real" or m.get("status") != STATUS_COMPLETE:
+            raise PlanRefused(f"pinned previous run: {d} is not a complete real run "
+                              f"(kind={m.get('kind')}, status={m.get('status')})")
+        if m.get("created") != _expected_created(d):
+            raise PlanRefused(f"pinned previous run: {d} created stamp {m.get('created')} "
+                              "does not match its directory name")
+        if label == "summary":
+            continue
+        if m.get("shift_params", {}).get("s_hz") != PINNED_S_HZ:
+            raise PlanRefused(f"pinned previous run: {d} shift is not {PINNED_S_HZ} Hz")
+        if not isinstance(m.get("run_variables"), dict):
+            raise PlanRefused(f"pinned previous run: {d} has no run variables")
+        rvs.append(m["run_variables"])
+    if any(rv != rvs[0] for rv in rvs[1:]):
+        raise PlanRefused("pinned previous run: capture run variables differ between runs")
+    notes = ["previous real run pinned by exact path (no glob)"]
+    return dirs["summary"], RunVariables(**rvs[0]), notes
 
 
 def slice_baseline(slice_root: str = SLICE_ROOT) -> tuple[str, RunVariables, list[str]]:
@@ -232,6 +288,8 @@ def check_one_variable(prev: RunVariables, new: RunVariables) -> dict:
     if len(ch["groups"]) > 1:
         raise PlanRefused(f"more than one run variable changed: {ch['groups']}")
     ch["one_variable_caveat"] = one_variable_caveat(ch)
+    if new.reconstruction == WIENER_RECONSTRUCTION:
+        ch["disclosure"] = WIENER_DISCLOSURE
     ch["notes"] = (["surface of this run: unknown (UNVERIFIED)"]
                    if new.surface == UNKNOWN else [])
     return ch

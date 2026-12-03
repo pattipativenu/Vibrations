@@ -25,8 +25,8 @@ volume 100, same sentences, same bed/fan surface text, laptop not moved). The co
 
 ## Tasks
 
-- [ ] 1. Pinned previous run and the one-variable plumbing (`src/vibrations/runs.py`)
-  - [ ] 1.1 Write the failing tests first (`tests/test_wiener_runs.py`)
+- [x] 1. Pinned previous run and the one-variable plumbing (`src/vibrations/runs.py`)
+  - [x] 1.1 Write the failing tests first (`tests/test_wiener_runs.py`)
     - `RunVariables` gains `reconstruction`, default `"band-limit-and-shift"`; the five pinned manifests (copied as fixtures with `run_variables` lacking the field) still load
     - `KINDS` accepts `"calibration"`; `previous_real_run` never returns a `calibration` run, even if complete
     - `pinned_previous_run(dirs)` refuses a missing directory, `kind` not real, `status` not complete, a wrong `created` stamp, `s_hz` other than 73.75, or inconsistent `run_variables`; it never globs
@@ -34,14 +34,14 @@ volume 100, same sentences, same bed/fan surface text, laptop not moved). The co
     - The manifest carries the Req 3.3 disclosure string exactly as in the requirements
     - Run them and record that they fail
     - _Requirements: 3.3, 6.4, 8.5_
-  - [ ] 1.2 Implement the `runs.py` changes
+  - [x] 1.2 Implement the `runs.py` changes
     - `RunVariables.reconstruction`, `KINDS`, `pinned_previous_run`, the disclosure constant and its use in `check_one_variable`'s result
     - The pinned directories are constants listed in the requirements glossary
     - _Requirements: 3.3, 6.4, 8.5_
-  - [ ] 1.3 Example test for Property 7 (one counted variable, pin mismatch refuses, disclosure present)
+  - [x] 1.3 Example test for Property 7 (one counted variable, pin mismatch refuses, disclosure present)
     - **Property 7: One counted variable**
     - **Validates: Requirements 3.3, 6.4, 8.5**
-  - [ ] 1.4 Run the full suite; commit only if pytest exits 0
+  - [x] 1.4 Run the full suite; commit only if pytest exits 0
 
 - [ ] 2. Alignment and the frozen transfer function (`src/vibrations/wiener.py`, new)
   - [ ] 2.1 Write the failing tests first (`tests/test_wiener_h.py`)
@@ -110,11 +110,14 @@ volume 100, same sentences, same bed/fan surface text, laptop not moved). The co
     - The noise source lists the exact paths of the pinned silent1 and silent2 z traces; the wrap offsets and reuse are recorded (D6)
     - The sweep at +5, 0 and -5 dB writes a separate file labelled "simulated, SNR chosen"; `precheck_ok` returns the same value with and without that file; no sweep outcome changes the plan
     - No `play`, `Capture`, `osascript` or `afplay` call anywhere (recorders raise)
+    - The precheck file records the sha256 of `wiener.py`, `wiener_precheck.py` and `reconstruct.py`; `precheck_ok` is false if any of those files changes after a saved pass
+    - Each attempt is saved as a new file; earlier attempts are kept and never overwritten (test: two runs leave two files with distinct names and the first file unchanged)
     - Run them and record that they fail
     - _Requirements: 6.1, 6.2, 6.3, 6.5, 6.6, 6.7, 6.8_
   - [ ] 5.2 Implement `synthetic_h`, the noise stream, `run_precheck`, `precheck_ok`
     - Fixed non-flat synthetic H: +6 dB bump at 100 Hz, -9 dB dip at 125 Hz, -3 dB tilt across the band, delay 12 ms and a fixed second-order all-pass (chosen values, saved first)
     - Gating SNR +10 dB; non-gating sweep +5, 0, -5 dB
+    - Record the source sha256 of `wiener.py`, `wiener_precheck.py`, `reconstruct.py`; save every attempt under a new name, never overwrite
     - _Requirements: 6.1, 6.2, 6.5, 6.6, 6.7, 6.8_
   - [ ] 5.3 Property tests
     - **Property 6: Precheck integrity**
@@ -128,8 +131,21 @@ volume 100, same sentences, same bed/fan surface text, laptop not moved). The co
   - [ ] 5.6 **Checkpoint 1: run the software precheck, then stop**
     - Run `uv run python scripts/loopback.py wiener-precheck` (`say`, `afconvert`, `whisper-cli` only; no playback, no sensor)
     - Report: the transcripts with VAD on for A, B and silence at +10 dB, own and other WER (raw and normalized) per sentence, the signal-rules outcome on z, the negative-control transcripts and outcome, and the non-gating sweep table at +5, 0 and -5 dB. Label every line "simulated"; the sweep "simulated, SNR chosen"
-    - If the gating precheck fails, report that and stop. Do not change the SNR, the H, the gate or the lambda rule to obtain a pass
+    - If the gating precheck fails, report that and stop. Do not change the SNR, the synthetic H, the gate, the band or the lambda rule to obtain a pass
+    - A code defect found by a failing test may be fixed; the precheck is then rerun as a new saved attempt. Report every attempt, including failed ones
     - **Stop for the user before any calibration work in task 6**
+
+- [ ] 5a. Compute-only `freeze` subcommand (after checkpoint 1; no hardware, no playback)
+  - [ ] 5a.1 Write the failing tests first (`tests/test_wiener_freeze.py`), using simulated calibration run dirs only
+    - `freeze <calibration_dir>` reads the dir, runs `estimate_frozen_h`, saves `frozen_h.npz` with its sha256, and prints every repeat's lag, the excluded repeats with reasons, coherence per 1 Hz bin over 81.25-148.75 Hz, and the share of bins with `C >= 0.5`
+    - No threshold aborts or changes the result; the gate stays 0.5; the command exits 0 after printing and does not start `wiener-run`
+    - No `play`, `Capture`, `osascript`, `afplay` or `Hardware` construction (recorders raise)
+    - Refuses a directory that is not `kind: calibration`
+    - _Requirements: 2.1, 2.2, 2.4, 2.5_
+  - [ ] 5a.2 Implement `freeze` in `scripts/loopback.py` on top of `wiener.estimate_frozen_h` and `save_frozen_h`
+    - _Requirements: 2.1, 2.2, 2.5_
+  - [ ] 5a.3 Run the full suite; commit only if pytest exits 0
+  - [ ] 5a.4 **Checkpoint: stop for the user after the user's calibration run and `freeze`.** The user decides whether to continue to `wiener-run`
 
 - [ ] 6. Speech-run plumbing (only after checkpoint 1 is approved; fake hardware only)
   - [ ] 6.1 Write the failing tests first (`tests/test_wiener_run.py`)
@@ -140,6 +156,7 @@ volume 100, same sentences, same bed/fan surface text, laptop not moved). The co
     - The verdict applies the Signal_Rules to `z` only; `x`, `y`, `pc1`, `z_fixedlag` and `z_prev` are labelled exploratory and never change it
     - The report contains the lags and signed correlations for A1, A2 and B with the A1 and B nulls on the silent runs, the 1 Hz calibration coherence, the A1-vs-A2 coherence, whether A2's sign stays flipped, the 95% peak widths, and the fixed strings of Req 8
     - `wiener-run --dry-run` and `calibrate --dry-run` print the plan and files and call no hardware
+    - `wiener-run` refuses without a saved `frozen_h.npz` whose sha256 matches the one in `prereg.json`
     - Run them and record that they fail
     - _Requirements: 2.4, 3.1, 3.3, 3.4, 4.4, 4.6, 5.1, 5.2, 5.3, 5.4, 7.1, 7.2, 7.3, 7.4, 8.1, 8.2, 8.3, 8.4, 8.5_
   - [ ] 6.2 Extend `controlled.py` (`ControlledPlan.reconstruction`, optional `recon_fn`, pinned previous run, disclosures) and add `prereg` and `report` code

@@ -1,0 +1,209 @@
+{
+ "label": "A1",
+ "kind": "real",
+ "created": "20261203_122445_151074",
+ "status": "complete",
+ "status_reason": null,
+ "text": "The green bicycle leaned against the old fence",
+ "wpm": 170,
+ "factor": 40,
+ "shift_params": {
+  "sweep_run": "run_20261202_185643_a0.9",
+  "amplitude": 0.9,
+  "axis": "z",
+  "f_lo": 50.0,
+  "f_hi": 180.0,
+  "speech_lo": 300.0,
+  "speech_hi": 3000.0,
+  "mode": "center",
+  "s_hz": 73.75,
+  "factor": 40,
+  "note": "derived from one sweep per amplitude; speech band is a PROPOSAL"
+ },
+ "primary_axis": "z",
+ "played_wav": {
+  "path": "cache/loopback/played_172ea9a53a30607b7b26a143.wav",
+  "sha256": "8e34da2588cc5197502779b54cbebba0a69fc7b2cabdd12121a1cc4d1ab1729f"
+ },
+ "run_variables": {
+  "s_hz": 73.75,
+  "f_lo": 50.0,
+  "f_hi": 180.0,
+  "speech_lo": 300.0,
+  "speech_hi": 3000.0,
+  "playback_bandlimit": [
+   7.5,
+   75.0
+  ],
+  "factor": 40,
+  "peak": 0.9,
+  "volume": 100,
+  "surface": "On a bed in my bedroom, on a soft surface; lid open; fan running in the room; setup details not otherwise logged (unknown)"
+ },
+ "previous_real_run": "runs/slice",
+ "changed_variables": [
+  "s_hz",
+  "playback_bandlimit"
+ ],
+ "change_groups": [
+  [
+   "s_hz",
+   "playback_bandlimit"
+  ]
+ ],
+ "uncounted_changes": [
+  "surface: unknown -> On a bed in my bedroom, on a soft surface; lid open; fan running in the room; setup details not otherwise logged (unknown), not counted, UNVERIFIED"
+ ],
+ "provenance_of_s": [
+  "f_lo: None -> 50.0, provenance of s, not counted",
+  "f_hi: None -> 180.0, provenance of s, not counted",
+  "speech_lo: None -> 300.0, provenance of s, not counted",
+  "speech_hi: None -> 3000.0, provenance of s, not counted"
+ ],
+ "one_variable_caveat": "only s_hz and playback_bandlimit (changed together, counted as one change) changed; f_lo, f_hi, speech_lo, speech_hi recorded as provenance of s because the previous run had s = 0; excluding the change of surface from unknown",
+ "unverified": [
+  "surface and placement of runs/slice: unknown (UNVERIFIED, not logged)"
+ ],
+ "factor_approval": "default 40x",
+ "normalization_rule": "lowercase; replace [^\\w\\s] with nothing; collapse whitespace; applied identically to reference and transcript",
+ "scope": "loopback self-test, one MacBook Air M4, one sentence pair, one speaking rate, shift derived from one sweep per amplitude",
+ "model": "Mac16,13",
+ "audio_before": {
+  "device": "MacBook Air Speakers",
+  "transport": "Built-in",
+  "volume": 50,
+  "muted": false
+ },
+ "audio_used": {
+  "device": "MacBook Air Speakers",
+  "transport": "Built-in",
+  "volume": 100,
+  "muted": false
+ },
+ "sensor": {
+  "csv": "sensor.csv",
+  "n": 80730,
+  "duration_s": 100.29289437492844,
+  "fs_hz": 804.9532436567091,
+  "baseline_std_mg": {
+   "x": 1.2566260719471065,
+   "y": 1.4700867703419789,
+   "z": 0.894795679193822
+  },
+  "marks": {
+   "play_start": 4072,
+   "play_end": 78248
+  }
+ },
+ "recon": {
+  "A1_x": {
+   "path": "recon/A1_x.wav",
+   "sha256": "8e8c3d713e143fbfafc6867c57f1a40a0b2bea1a7d11f985207799fbf1de2620",
+   "candidate": "x"
+  },
+  "A1_y": {
+   "path": "recon/A1_y.wav",
+   "sha256": "08ec3ad78a0af6643f59e5c5d64bf4a835f14ebbb279b99dd5769edfb24eb12c",
+   "candidate": "y"
+  },
+  "A1_z": {
+   "path": "recon/A1_z.wav",
+   "sha256": "8c190675b7c16d4f40adbbf40d37fd170d798f843c886b48515ca599b288e8c3",
+   "candidate": "z"
+  },
+  "A1_pc1": {
+   "path": "recon/A1_pc1.wav",
+   "sha256": "93dd0413f2099ddae80f411ec6dbdc6e9e4fea6eda24b14a105d9f0498b42afa",
+   "candidate": "pc1"
+  }
+ },
+ "recon_params": {
+  "s_hz": 73.75,
+  "f_lo": 50.0,
+  "f_hi": 180.0,
+  "sweep_bandlimit": true,
+  "speech_lo_hz": 7.5,
+  "speech_hi_hz": 75.0,
+  "factor": 40,
+  "factor_approved": false
+ },
+ "transcripts": {
+  "x": {
+   "key": "A1_x",
+   "text": "",
+   "vad": true,
+   "vad_segments": 0,
+   "seconds": 3.76,
+   "returncode": 0,
+   "label": "diagnostic candidate"
+  },
+  "y": {
+   "key": "A1_y",
+   "text": "Thank you.",
+   "vad": true,
+   "vad_segments": 1,
+   "seconds": 5.13,
+   "returncode": 0,
+   "label": "diagnostic candidate"
+  },
+  "z": {
+   "key": "A1_z",
+   "text": "",
+   "vad": true,
+   "vad_segments": 0,
+   "seconds": 1.86,
+   "returncode": 0,
+   "label": "primary"
+  },
+  "pc1": {
+   "key": "A1_pc1",
+   "text": "",
+   "vad": true,
+   "vad_segments": 0,
+   "seconds": 1.37,
+   "returncode": 0,
+   "label": "diagnostic candidate"
+  }
+ },
+ "transcript_vad_off_diagnostic": {
+  "key": "A1_z",
+  "text": "Thank you.",
+  "vad": false,
+  "vad_segments": null,
+  "seconds": 3.13,
+  "returncode": 0,
+  "label": "diagnostic"
+ },
+ "wer": {
+  "x": {
+   "own_raw": 1.0,
+   "own_norm": 1.0,
+   "other_raw": 1.0,
+   "other_norm": 1.0
+  },
+  "y": {
+   "own_raw": 1.0,
+   "own_norm": 1.0,
+   "other_raw": 1.0,
+   "other_norm": 1.0
+  },
+  "z": {
+   "own_raw": 1.0,
+   "own_norm": 1.0,
+   "other_raw": 1.0,
+   "other_norm": 1.0
+  },
+  "pc1": {
+   "own_raw": 1.0,
+   "own_norm": 1.0,
+   "other_raw": 1.0,
+   "other_norm": 1.0
+  }
+ },
+ "silent_words": null,
+ "timings_s": {
+  "playback_s": 92.18,
+  "reconstruct_s": 0.03,
+  "transcribe_s": 15.25
+ }
+}

@@ -1,0 +1,196 @@
+{
+ "label": "controlled_summary",
+ "kind": "real",
+ "created": "20261203_123258_703669",
+ "status": "complete",
+ "status_reason": null,
+ "summary": {
+  "kind": "real",
+  "scope": "loopback self-test, one MacBook Air M4, one sentence pair, one speaking rate, shift derived from one sweep per amplitude",
+  "primary_axis": "z",
+  "run_dirs": {
+   "silent1": "runs/loopback/20261203_122239_816656_silent1",
+   "A1": "runs/loopback/20261203_122445_151074_A1",
+   "A2": "runs/loopback/20261203_122645_492662_A2",
+   "silent2": "runs/loopback/20261203_122844_050825_silent2",
+   "B": "runs/loopback/20261203_123043_065807_B"
+  },
+  "one_variable_caveat": "only s_hz and playback_bandlimit (changed together, counted as one change) changed; f_lo, f_hi, speech_lo, speech_hi recorded as provenance of s because the previous run had s = 0; excluding the change of surface from unknown",
+  "changed_variables": [
+   "s_hz",
+   "playback_bandlimit"
+  ],
+  "uncounted_changes": [
+   "surface: unknown -> On a bed in my bedroom, on a soft surface; lid open; fan running in the room; setup details not otherwise logged (unknown), not counted, UNVERIFIED"
+  ],
+  "provenance_of_s": [
+   "f_lo: None -> 50.0, provenance of s, not counted",
+   "f_hi: None -> 180.0, provenance of s, not counted",
+   "speech_lo: None -> 300.0, provenance of s, not counted",
+   "speech_hi: None -> 3000.0, provenance of s, not counted"
+  ],
+  "result": "no signal observed",
+  "rules": {
+   "a": true,
+   "b": false,
+   "c": false
+  },
+  "not_met": [
+   "b",
+   "c"
+  ],
+  "exploratory": [],
+  "repeat_agreement_a1_a2_norm_wer": null,
+  "per_candidate": {
+   "x": {
+    "candidate": "x",
+    "rules": {
+     "a": true,
+     "b": false,
+     "c": false
+    },
+    "not_met": [
+     "b",
+     "c"
+    ],
+    "silent_words": {
+     "silent1": 0,
+     "silent2": 0
+    },
+    "scores": {
+     "A1": {
+      "own_raw": 1.0,
+      "own_norm": 1.0,
+      "other_raw": 1.0,
+      "other_norm": 1.0
+     },
+     "A2": {
+      "own_raw": 1.0,
+      "own_norm": 1.0,
+      "other_raw": 1.0,
+      "other_norm": 1.0
+     },
+     "B": {
+      "own_raw": 1.0,
+      "own_norm": 1.0,
+      "other_raw": 1.0,
+      "other_norm": 1.0
+     }
+    },
+    "mean_own_norm": 1.0
+   },
+   "y": {
+    "candidate": "y",
+    "rules": {
+     "a": true,
+     "b": false,
+     "c": false
+    },
+    "not_met": [
+     "b",
+     "c"
+    ],
+    "silent_words": {
+     "silent1": 0,
+     "silent2": 0
+    },
+    "scores": {
+     "A1": {
+      "own_raw": 1.0,
+      "own_norm": 1.0,
+      "other_raw": 1.0,
+      "other_norm": 1.0
+     },
+     "A2": {
+      "own_raw": 1.0,
+      "own_norm": 1.0,
+      "other_raw": 1.0,
+      "other_norm": 1.0
+     },
+     "B": {
+      "own_raw": 1.0,
+      "own_norm": 1.0,
+      "other_raw": 1.0,
+      "other_norm": 1.0
+     }
+    },
+    "mean_own_norm": 1.0
+   },
+   "z": {
+    "candidate": "z",
+    "rules": {
+     "a": true,
+     "b": false,
+     "c": false
+    },
+    "not_met": [
+     "b",
+     "c"
+    ],
+    "silent_words": {
+     "silent1": 0,
+     "silent2": 0
+    },
+    "scores": {
+     "A1": {
+      "own_raw": 1.0,
+      "own_norm": 1.0,
+      "other_raw": 1.0,
+      "other_norm": 1.0
+     },
+     "A2": {
+      "own_raw": 1.0,
+      "own_norm": 1.0,
+      "other_raw": 1.0,
+      "other_norm": 1.0
+     },
+     "B": {
+      "own_raw": 1.0,
+      "own_norm": 1.0,
+      "other_raw": 1.0,
+      "other_norm": 1.0
+     }
+    },
+    "mean_own_norm": 1.0
+   },
+   "pc1": {
+    "candidate": "pc1",
+    "rules": {
+     "a": true,
+     "b": false,
+     "c": false
+    },
+    "not_met": [
+     "b",
+     "c"
+    ],
+    "silent_words": {
+     "silent1": 0,
+     "silent2": 0
+    },
+    "scores": {
+     "A1": {
+      "own_raw": 1.0,
+      "own_norm": 1.0,
+      "other_raw": 1.0,
+      "other_norm": 1.0
+     },
+     "A2": {
+      "own_raw": 1.0,
+      "own_norm": 1.0,
+      "other_raw": 1.0,
+      "other_norm": 1.0
+     },
+     "B": {
+      "own_raw": 1.0,
+      "own_norm": 1.0,
+      "other_raw": 1.0,
+      "other_norm": 1.0
+     }
+    },
+    "mean_own_norm": 1.0
+   }
+  }
+ },
+ "run_variables": "n/a (summary)"
+}
