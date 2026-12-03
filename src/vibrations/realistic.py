@@ -24,8 +24,9 @@ from vibrations import tone_response as tr
 SWEEP_09 = "runs/tone_sweep/run_20261202_185643_a0.9"
 NOISE_RUNS = ("runs/slice/silent1/sensor_raw.npy", "runs/slice/silent2/sensor_raw.npy")
 SNRS_DB = (10.0, 5.0, 0.0, -5.0)
-RESPONSE_NOTE = ("z response derived from one sweep per amplitude (snr_base_dB, linear "
-                 "interpolation in dB between grid points); assumes a linear response, UNVERIFIED")
+RESPONSE_NOTE = ("response modelled from a 10 Hz tone sweep (z snr_base_dB, linear "
+                 "interpolation in dB between grid points, amplitude = 10^(dB/20)); "
+                 "UNVERIFIED against the real path")
 START_S = SW.START_S
 
 

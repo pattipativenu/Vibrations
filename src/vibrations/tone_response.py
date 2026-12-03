@@ -17,7 +17,7 @@ import subprocess
 import sys
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from typing import Callable
 
 import numpy as np
@@ -293,9 +293,23 @@ def model_identifier() -> str | None:
     return r.stdout.strip() or None
 
 
+class RealHardwareInTests(RuntimeError):
+    """A real Hardware field was left in place under pytest. Tests must inject a fake for
+    every field (audio_state, set_volume, play, imu_available, capture_factory, sleep, model)."""
+
+
+def _under_pytest() -> bool:
+    return "PYTEST_CURRENT_TEST" in os.environ or "pytest" in sys.modules
+
+
 @dataclass
 class Hardware:
-    """Side-effecting operations, injectable for tests."""
+    """Side-effecting operations, injectable for tests.
+
+    Under pytest, setting any field to its real default raises RealHardwareInTests before
+    the value is usable, so no test can reach real afplay or the sensor (even via
+    `Hardware()` or a partially faked instance).
+    """
     audio_state: Callable[[], dict] = audio_state
     set_volume: Callable[[int], None] = set_output_volume
     play: Callable[[str], None] = play
@@ -303,6 +317,15 @@ class Hardware:
     capture_factory: Callable[[], Capture] = Capture
     sleep: Callable[[float], None] = time.sleep
     model: Callable[[], str | None] = model_identifier
+
+    def __setattr__(self, name, value):
+        if _under_pytest() and value is _REAL_DEFAULTS.get(name):
+            raise RealHardwareInTests(
+                f"Hardware.{name} is the real default under pytest; inject a fake")
+        super().__setattr__(name, value)
+
+
+_REAL_DEFAULTS = {f.name: f.default for f in fields(Hardware)}
 
 
 def write_artifacts(prefix: str, arr: np.ndarray, meta: dict) -> None:

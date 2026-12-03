@@ -5,8 +5,11 @@ Usage:
       Software-only shifted control. SIMULATED: no playback, no sensor, no microphone.
       Uses `say`, `afconvert` and `whisper-cli` only. Writes runs/loopback/*_sw_*/ and
       runs/loopback/sw_gate/<key>.json, and cache/loopback/.
-  uv run python scripts/loopback.py controlled --surface "<text>"
-      Real controlled run (task 7). Not implemented yet; refuses.
+  uv run python scripts/loopback.py controlled --surface "desk, lid open, on its feet" --i-am-hands-off
+      Real controlled run: plays audio for about 8 minutes and is the decision test. Run by the
+      user only (requires --i-am-hands-off). Refuses a placeholder surface such as "<text>".
+  uv run python scripts/loopback.py controlled --surface "..." --dry-run
+      Prints the plan (gate, previous run, changed variables, device, files) and plays nothing.
 """
 import argparse
 import sys
@@ -19,16 +22,24 @@ from vibrations import tone_response as tr
 
 
 def cmd_controlled(args) -> int:
-    if not args.i_am_hands_off:
+    if not args.i_am_hands_off and not args.dry_run:
         print("This plays audio and captures for about 8 minutes and is the decision test.\n"
-              "Set Do Not Disturb, stay hands off, then pass --i-am-hands-off to start.",
+              "Set Do Not Disturb, stay hands off, then pass --i-am-hands-off to start.\n"
+              "Or use --dry-run to print the plan without playing.",
               file=sys.stderr)
         return 5
+    why = RN.placeholder_surface(args.surface)
+    if why:
+        print(f"plan refused: surface and placement description {why}; "
+              "describe the real surface and placement", file=sys.stderr)
+        return 2
     try:
         plan = C.build_plan(args.surface, SW.Plan(wpm=args.wpm))
     except RN.PlanRefused as e:
         print(f"plan refused: {e}", file=sys.stderr)
         return 2
+    if args.dry_run:
+        return _print_dry_run(plan)
     print(f"previous real run: {plan.previous_run}")
     print(f"change vs previous: {plan.change['one_variable_caveat']}")
     for n in plan.previous_notes:
@@ -50,6 +61,41 @@ def cmd_controlled(args) -> int:
     if "limits" in out:
         print(f"limits: {out['limits']}")
     print(f"summary: {out['summary_dir']}")
+    return 0
+
+
+def _print_dry_run(plan) -> int:
+    """Print what a controlled run would do. No play, no volume change, no Hardware."""
+    from vibrations import source as S
+    from vibrations import swcontrol as SW_
+    print("DRY RUN: nothing is played, the volume is not touched, no Hardware is built.")
+    try:
+        ok, key = SW_.gate_ok(plan.sw)
+        print(f"software-control gate: {'OPEN (signal observed)' if ok else 'CLOSED'}  key={key}")
+    except Exception as e:  # gate lookup reads files only
+        print(f"software-control gate: error reading outcome: {e}")
+    print(f"previous real run: {plan.previous_run}")
+    for n in plan.previous_notes:
+        print(f"  note: {n}")
+    ch = plan.change
+    print(f"Run_Variables counted as changed: {ch['changed_variables'] or 'none'}")
+    print(f"change groups: {ch['groups']}")
+    print(f"provenance of s (not counted): {ch['provenance_of_s'] or 'none'}")
+    print(f"uncounted (unknown -> value): {ch['uncounted_changes'] or 'none'}")
+    print(f"one-variable caveat: {ch['one_variable_caveat']}")
+    print(f"check_one_variable: PASSES ({len(ch['groups'])} counted change group(s))")
+    rv = plan.run_variables
+    print(f"shift s = {rv.s_hz:+.2f} Hz; playback band-limit {rv.playback_bandlimit} Hz; "
+          f"band {rv.f_lo:g}-{rv.f_hi:g} Hz; speech {rv.speech_lo:g}-{rv.speech_hi:g} Hz; "
+          f"factor {rv.factor}; peak {rv.peak}; volume {rv.volume}; surface {rv.surface!r}")
+    try:
+        st = __import__("vibrations.tone_response", fromlist=["audio_state"]).audio_state()
+        print(f"output device now: {st['device']} (Transport {st.get('transport')}), "
+              f"volume {st['volume']}, muted {st['muted']}")
+    except Exception as e:
+        print(f"output device: could not read ({e})")
+    print("files it would write: runs/loopback/<ts>_{silent1,A1,A2,silent2,B}/ "
+          "(manifest.json, sensor.csv, recon/*.wav) and a controlled_summary run dir")
     return 0
 
 
@@ -79,6 +125,8 @@ def main() -> int:
     p.add_argument("--wpm", type=int, default=170)
     p.add_argument("--i-am-hands-off", action="store_true",
                    help="required to start playback: confirms Do Not Disturb and hands off")
+    p.add_argument("--dry-run", action="store_true",
+                   help="print the plan and play nothing (no volume change, no Hardware)")
     args = ap.parse_args()
     if args.cmd == "swcontrol":
         return cmd_swcontrol(args)

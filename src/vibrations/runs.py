@@ -109,10 +109,62 @@ def slice_baseline(slice_root: str = SLICE_ROOT) -> tuple[str, RunVariables, lis
                                     UNKNOWN), notes
 
 
-def previous_real_run(root: str = ROOT, slice_root: str = SLICE_ROOT):
-    """Last complete, valid real run; else the slice baseline. Returns (path, vars, notes)."""
+QUARANTINE_NAME = "_quarantine.json"
+FILLER_SURFACES = ("todo", "tbd", "placeholder", "xxx", "...", "\u2026")
+
+
+def placeholder_surface(surface) -> str | None:
+    """Reason string if `surface` is a placeholder, else None. 'unknown' is not a placeholder."""
+    s = str(surface).strip().lower()
+    if s == "":
+        return "is empty"
+    if s.startswith("<") and s.endswith(">"):
+        return "is a placeholder (<...>)"
+    if s in FILLER_SURFACES:
+        return "is a placeholder (filler word)"
+    return None
+
+
+def quarantine_path(root: str = ROOT) -> str:
+    """The ledger file in the parent directory of `root`. For runs/loopback -> runs/_quarantine.json."""
+    return os.path.join(os.path.dirname(os.path.abspath(root)), QUARANTINE_NAME)
+
+
+def quarantined(ledger_path: str) -> frozenset:
+    """Basenames of voided run dirs. Missing file -> empty. Malformed -> PlanRefused."""
+    if not os.path.exists(ledger_path):
+        return frozenset()
+    try:
+        data = json.load(open(ledger_path))
+    except (OSError, ValueError) as e:
+        raise PlanRefused(f"quarantine ledger {ledger_path} unreadable or malformed: {e}; "
+                          "fix or remove it before the run")
+    if not isinstance(data, dict) or not isinstance(data.get("quarantined"), list):
+        raise PlanRefused(f"quarantine ledger {ledger_path} unreadable or malformed: "
+                          "top level must be an object with a 'quarantined' list; "
+                          "fix or remove it before the run")
+    names = set()
+    for entry in data["quarantined"]:
+        run = entry.get("run") if isinstance(entry, dict) else None
+        if not isinstance(run, str) or not run.strip():
+            raise PlanRefused(f"quarantine ledger {ledger_path} unreadable or malformed: "
+                              "each entry needs a non-empty string 'run'; "
+                              "fix or remove it before the run")
+        names.add(os.path.basename(os.path.normpath(run)))
+    return frozenset(names)
+
+
+def previous_real_run(root: str = ROOT, slice_root: str = SLICE_ROOT, ledger: str | None = None):
+    """Last complete, valid, non-quarantined real run; else the slice baseline.
+
+    Returns (path, vars, notes). A missing ledger means none quarantined; a malformed
+    ledger raises PlanRefused (via `quarantined`).
+    """
+    skip = quarantined(ledger if ledger is not None else quarantine_path(root))
     found = []
     for p in glob.glob(os.path.join(root, "*", MANIFEST)):
+        if os.path.basename(os.path.dirname(p)) in skip:
+            continue
         m = json.load(open(p))
         if (m.get("kind") == "real" and m.get("status") == STATUS_COMPLETE
                 and m.get("status_reason") is None and isinstance(m.get("run_variables"), dict)):
@@ -171,8 +223,11 @@ def check_one_variable(prev: RunVariables, new: RunVariables) -> dict:
 
     "unknown" is accepted as a surface and recorded as UNVERIFIED.
     """
-    if not str(new.surface).strip():
+    why = placeholder_surface(new.surface)
+    if why == "is empty":
         raise PlanRefused("surface and placement description is empty; enter it before the run")
+    if why:
+        raise PlanRefused(f"surface and placement description {why}; enter it before the run")
     ch = changed_variables(prev, new)
     if len(ch["groups"]) > 1:
         raise PlanRefused(f"more than one run variable changed: {ch['groups']}")

@@ -81,7 +81,7 @@ def _std_mg(a: np.ndarray) -> dict:
 def run_controlled(plan: ControlledPlan, hw: tr.Hardware | None = None,
                    root: str = RN.ROOT, cache_dir: str = S.CACHE_DIR,
                    run: Callable = subprocess.run, log: Callable[[str], None] = print) -> dict:
-    hw = hw or tr.Hardware()
+    hw = hw or tr.Hardware()   # raises RealHardwareInTests under pytest, before any check or play
     # Checks repeated here so no caller can reach play without them.
     if plan.sw.factor != S.FACTOR:
         raise RN.PlanRefused("controlled run must use 40x")
