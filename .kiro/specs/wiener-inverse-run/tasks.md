@@ -226,5 +226,5 @@ volume 100, same sentences, same bed/fan surface text, laptop not moved). The co
   - [x] 10.4 Example test for Property 15
   - [x] 10.5 Run the full suite; commit only if pytest exits 0 (exit 0, 688 passed, 0 skipped)
   - [x] 10.6 **Stop.** Do not run the C/D precheck, calibrate, freeze or confirmatory-run (no task ran them; the user ran all four; result recorded in docs/PROJECT.md)
-  - [ ] 7.3 (after task 8) **Stop.** Report the commands the user runs, in this order, each with `--i-am-hands-off` and the same bed/fan surface text: `calibrate`, then `wiener-run`. State that no task ran either. Do not run them
+  - [x] 7.3 (after task 8) **Stop.** Report the commands the user runs, in this order, each with `--i-am-hands-off` and the same bed/fan surface text: `calibrate`, then `wiener-run`. State that no task ran either. Do not run them (delivered: docs/loopback/runbook_20261203.md)
 - [x] Post-run follow-up (not part of 10A): give the A/B Wiener precheck tests a temporary cache via a monkeypatch in the test file
