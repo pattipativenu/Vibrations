@@ -366,3 +366,16 @@ exploratory.
 | STFT-domain inverse matches the post-hoc whole-FFT results | UNVERIFIED (D2) | Precheck, then the run |
 | Bed and fan effects | UNVERIFIED, not varied | A later one-variable run |
 | Success on one session | Not proof of a general method | Req 8.2 |
+
+## Requirements covered outside the properties
+
+| Requirement | Where the design handles it |
+|---|---|
+| 1.1, 1.2 | `calibration.make_chirp` and `run_calibration` (D3: 78-152 Hz chirp, peak 0.9, volume 100, 5 repeats, one `afplay` each) |
+| 1.4 | Calibration manifest records surface text and placement; `wiener-run` compares them (Error Handling) |
+| 2.2 | `frozen_h.npz` holds `H`, `C` on the 1 Hz grid, written before `prereg.json` |
+| 3.1, 3.2 | Speech plan reuses the controlled run's Played_WAVs, volume and surface text; no desk move is a user instruction, recorded in `prereg.json` |
+| 3.4 | Preconditions, volume restore, validity checks and provenance come from `controlled.run_controlled` unchanged |
+| 4.3 | Lambda rule in `wiener.lambda_of` and `prereg.json` |
+| 7.1-7.4 | Report section: per-capture `Lag` fields (signed correlation, lag, z-score, 95% width, envelope lag), A1/B nulls on silent runs, 1 Hz calibration coherence, A1-vs-A2 coherence, A2 sign. None of these changes the verdict |
+| 8.1-8.4 | Fixed report strings: coarse phase (95% width 12.42 ms, bound `pi f / fs` = 33 deg at 148.75 Hz), one session, real vs simulated labels, no change to the controlled-run verdict |
