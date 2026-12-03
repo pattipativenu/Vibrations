@@ -1,0 +1,167 @@
+# Requirements Document
+
+## Introduction
+
+This spec draft describes the next controlled experiment on one MacBook Air M4: reconstruct the
+loopback captures with a coherence-gated Wiener inverse built from a separate calibration
+capture, instead of the band-limit-and-shift reconstruction used so far. It is a draft only.
+Nothing here runs. No audio is played and no `--i-am-hands-off` is passed until the user approves
+the spec.
+
+The motivation is the post-hoc analysis (`docs/loopback/posthoc_inverse_20261203.md`, exploratory):
+on the controlled 40x run, a cross-validated Wiener inverse produced partial z-axis transcripts,
+but it estimated H from one speech capture and applied it to another. This experiment removes that
+circularity by estimating H only from a dedicated chirp/multisine calibration capture.
+
+The official verdict of the controlled 40x run stays "no signal observed"; this experiment does
+not change it. Playback is unchanged from that run: 40x, s = +73.75 Hz, peak 0.9, volume 100, the
+same two sentences, and the same surface text (bed, soft surface, fan running). The laptop is NOT
+moved to a desk in this run. Exactly one Run_Variable changes relative to the previous real run:
+the reconstruction applies a coherence-gated Wiener inverse.
+
+Rules carried from the project: 40x is fixed; no microphone; playback via `afplay` only; the agent
+never passes `--i-am-hands-off` and never starts a playing command without the user's explicit
+confirmation in the conversation; tests use fake hardware only; results label real vs simulated and
+mark UNVERIFIED where not measured; no pass/fail wording for sweep results.
+
+## Glossary
+
+- **Previous_Real_Run**: the completed controlled 40x run (`runs/loopback/..._controlled_summary`
+  and its five run dirs), whose verdict was "no signal observed". It is the baseline for the
+  one-variable rule (loopback-pipeline Req 14.3).
+- **Calibration_Capture**: one hands-off capture of a known stimulus (chirp or multisine) covering
+  81.25-148.75 Hz, repeated N times (default N = 5) in a single run, at the same placement, volume
+  and surface as the speech runs, recorded before the speech runs.
+- **Frozen_H**: the transfer-function estimate `H(f) = Pxy/Pxx` and coherence
+  `Cxy(f) = |Pxy|^2/(Pxx Pyy)` computed ONLY from the Calibration_Capture (x = known stimulus,
+  y = z capture), then fixed. H and coherence are never estimated from A, B, or the silent runs.
+- **Wiener_Reconstruction**: reconstruction that applies `Xhat(f) = Y(f) conj(H)/(|H|^2 + lambda)`
+  using Frozen_H, only in 81.25-148.75 Hz and only where `Cxy(f) >= 0.5`, then the existing inverse
+  shift (-s) and 40x speed-up.
+- **Wiener_Variable**: the one new Run_Variable, "reconstruction = coherence-gated Wiener inverse",
+  distinguishing this run from the Previous_Real_Run.
+- **Signal_Rules**: the existing rules on the primary axis z (loopback-pipeline Req 11.5): (a) both
+  silent runs give 0 words with VAD on; (b) each sentence's own-sentence normalized WER strictly
+  below the other; (c) each own-sentence normalized WER below 1.0.
+
+## Requirements
+
+### Requirement 1: Calibration capture (separate, before the speech runs)
+
+**User Story:** As the project owner, I want the transfer function measured from a dedicated
+calibration capture, so that the inverse is not trained on the speech it reconstructs.
+
+#### Acceptance Criteria
+
+1. THE Calibration_Capture SHALL play a known chirp or multisine covering 81.25-148.75 Hz through
+   `afplay` on the built-in speakers at peak 0.9 and volume 100, and capture the accelerometer with
+   the existing capture code, at the same placement and surface as the speech runs.
+2. THE Calibration_Capture SHALL repeat the stimulus a configured number of times (default 5) in one
+   run and SHALL record each repeat's raw capture (`t_s,x_g,y_g,z_g`) and the known stimulus WAV.
+3. THE Calibration_Capture SHALL be a hands-off run requiring the user's explicit confirmation, and
+   SHALL restore the output volume on every exit path.
+4. THE Calibration_Capture SHALL record its surface text (bed, soft surface, fan running) and
+   placement in its manifest, matching the speech runs.
+
+### Requirement 2: Frozen transfer function
+
+**User Story:** As the project owner, I want H and coherence fixed from the calibration data alone,
+so that the inverse cannot borrow information from A or B.
+
+#### Acceptance Criteria
+
+1. THE Frozen_H SHALL be computed only from the Calibration_Capture (x = known stimulus aligned to
+   its capture, y = z capture) with SciPy `csd`/`coherence`, Hann window, nperseg for ~1 Hz bins at
+   the measured rate, 50% overlap, linear detrend.
+2. THE Frozen_H SHALL be saved (H magnitude and phase, and coherence per 1 Hz bin over
+   81.25-148.75 Hz) in the Calibration_Capture run directory before any speech reconstruction.
+3. THE system SHALL NOT estimate or update H or coherence from silent1, A1, A2, silent2 or B.
+4. IF the Calibration_Capture is missing, invalid, or from a different surface/placement/volume than
+   the speech runs, THEN THE system SHALL refuse to run the Wiener_Reconstruction.
+
+### Requirement 3: Speech runs with identical playback
+
+**User Story:** As the project owner, I want the playback unchanged from the controlled run, so that
+the only difference is the reconstruction.
+
+#### Acceptance Criteria
+
+1. THE speech runs SHALL be silent1, A1, A2, silent2, B at 40x, s = +73.75 Hz, peak 0.9, volume 100,
+   the same two sentences, and the same surface text as the Previous_Real_Run.
+2. THE system SHALL NOT move the laptop to a desk or change the surface for this run.
+3. THE one-variable check SHALL confirm that the only counted change from the Previous_Real_Run is
+   the Wiener_Variable, and SHALL refuse the plan otherwise (loopback-pipeline Req 14.3).
+4. THE playback preconditions, volume restore, capture validity checks and provenance SHALL behave
+   as in the controlled run.
+
+### Requirement 4: Coherence-gated Wiener reconstruction
+
+**User Story:** As the project owner, I want the captures reconstructed with the frozen inverse, so
+that the speech runs are scored under a pre-registered procedure.
+
+#### Acceptance Criteria
+
+1. THE Wiener_Reconstruction SHALL apply `Xhat(f) = Y(f) conj(H)/(|H|^2 + lambda)` with Frozen_H,
+   only in 81.25-148.75 Hz and only where `Cxy(f) >= 0.5`, then the existing inverse shift and 40x
+   speed-up, and SHALL write one Recon_WAV per candidate recorded in the manifest.
+2. THE lambda rule SHALL be fixed before the run (proposed: silent-run PSD divided by the known
+   stimulus PSD) and SHALL NOT be retuned after transcripts are seen.
+3. THE gate (0.5), the band (81.25-148.75 Hz), the lambda rule and the lag window SHALL be
+   pre-registered in the run manifest before transcription and SHALL NOT be changed afterward.
+4. THE transcription SHALL be VAD-on and SHALL receive only reconstruction output (provenance).
+
+### Requirement 5: Pre-registered verdict on z
+
+**User Story:** As the project owner, I want the existing signal rules applied on z after the Wiener
+reconstruction, decided by a procedure fixed in advance.
+
+#### Acceptance Criteria
+
+1. THE system SHALL apply the Signal_Rules on the primary axis z after the Wiener_Reconstruction and
+   SHALL report "signal observed" or "no signal observed" per those rules.
+2. THE primary axis z and the Signal_Rules SHALL be declared in the run plan before the first
+   playback.
+3. Non-primary candidates (x, y, pc1) SHALL be reported as exploratory only.
+4. THE report SHALL compute own-vs-other normalized WER for A1, A2 and B, and the A1/A2 repeat
+   agreement without a threshold.
+
+### Requirement 6: Diagnostics (not gates)
+
+**User Story:** As the project owner, I want the alignment and coherence diagnostics recorded, so
+that the result can be read with its timing and stability caveats.
+
+#### Acceptance Criteria
+
+1. THE report SHALL record, as diagnostics only, the matched-filter peak lag and signed correlation
+   for A1, A2 and B against their known shifted WAVs, with the A1/B WAVs as nulls on the silent runs.
+2. THE report SHALL record coherence by 1 Hz bin over 81.25-148.75 Hz for the calibration capture and
+   the A1-vs-A2 coherence.
+3. THE report SHALL record whether A2's matched-filter correlation sign stays flipped relative to A1
+   and B (it was negative in the post-hoc analysis).
+4. THE diagnostics SHALL NOT change the pre-registered verdict.
+
+### Requirement 7: Honest framing
+
+**User Story:** As a reader, I want the limits stated with the result.
+
+#### Acceptance Criteria
+
+1. THE report SHALL state that phase is coarse: the matched-filter 95% peak width was 12.42 ms and
+   the sensor sample period ~1.242 ms exceeds a tenth of a 100 Hz cycle, so H phase is not a
+   calibrated physical phase estimate.
+2. THE report SHALL state that this is one session, bed and fan not varied, and that success on one
+   session is not proof of a general method.
+3. THE report SHALL label every item real vs simulated and UNVERIFIED where not measured, and SHALL
+   NOT use pass/fail wording for any tone-sweep or calibration quantity.
+4. THE result of this run SHALL NOT retroactively change the controlled 40x verdict ("no signal
+   observed"); it stands as its own run.
+
+## Out of scope (to confirm)
+
+- Moving the laptop to a rigid desk: a separate future run, one variable at a time.
+- Averaging repeats into a single reconstructed result: the repeats calibrate H and its coherence;
+  per-repeat captures may be reported, but averaging into a "result" is out of scope here.
+- Learned reconstruction (AccelEve / AccEar / VibSpeech style): noted in
+  `docs/loopback/candidates.md`, not part of this spec.
+- Changing 40x, the shift, the peak or the volume: out of scope; this run changes only the
+  reconstruction.
