@@ -148,3 +148,25 @@ def test_freeze_prints_z_mageq_gain_range_report_only(tmp_path, capsys, no_hardw
     assert f"min {s['min_db']:+.1f} dB" in ln and f"max {s['max_db']:+.1f} dB" in ln
     assert f"{s['n_at_cap']} of {s['n_bins']} bins at the +20 dB cap" in ln
     assert "report-only" in ln and "exploratory" in ln
+
+
+# Amendment 10A: both H files are report-only, immutable calibration artifacts.
+def test_freeze_saves_both_h_files_and_sign_report(tmp_path, capsys, no_hardware):
+    d, _ = make_cal_dir(tmp_path)
+    rc, out = run_cli(d, capsys)
+    assert rc == 0
+    p0, psc = Path(d) / "frozen_h.npz", Path(d) / "frozen_h_sc.npz"
+    assert p0.exists() and psc.exists()
+    assert "sign-consistent H_sc" in out
+    assert "absolute peak" in out and "chosen" in out
+    assert out.count("share of bins with C >= 0.5") == 2
+
+
+def test_freeze_never_overwrites_either_h_file(tmp_path, capsys, no_hardware):
+    d, _ = make_cal_dir(tmp_path)
+    assert run_cli(d, capsys)[0] == 0
+    p0, psc = Path(d) / "frozen_h.npz", Path(d) / "frozen_h_sc.npz"
+    h0, hsc = p0.read_bytes(), psc.read_bytes()
+    rc, out = run_cli(d, capsys)
+    assert rc == 2 and "already exists" in out
+    assert p0.read_bytes() == h0 and psc.read_bytes() == hsc

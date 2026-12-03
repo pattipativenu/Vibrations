@@ -212,7 +212,7 @@ volume 100, same sentences, same bed/fan surface text, laptop not moved). The co
   - [x] 9.4 Run the full suite; commit only if pytest exits 0
     - Fixes before commit: the C/D precheck tests use a temporary cache, and an autouse fixture (`tests/conftest.py`) fails any test that changes the real `cache/loopback/`; a calibration that already holds a prereg.json or predates the saved C/D precheck pass is refused, with its age reported; a mid-run prereg failure writes a "not evaluated" summary and keeps every artifact (Req 10.11)
 - [ ] 10. Amendment 10A: sign-consistent primary z_mageq_sc (D10A; fake hardware only)
-  - [ ] 10.1 Write the failing tests first (`tests/test_signcons.py`, updates to `tests/test_confirmatory.py` and `tests/test_wiener_freeze.py`)
+  - [x] 10.1 Write the failing tests first (`tests/test_signcons.py`, updates to `tests/test_confirmatory.py` and `tests/test_wiener_freeze.py`)
     - A polarity-inverted synthetic repeat recovers coherence (share of C_sc >= 0.5 at least 0.8x the unflipped reference and above the flipped Frozen_H share); a wrong-lobe repeat is realigned exactly; no-op when signs agree; tie-break; fallback flag; `corr_at_lags` equals `match_lag` at the peak
     - `freeze` writes both files, never modifies frozen_h.npz, refuses if either exists, and prints the per-repeat sign report and both shares
     - Despike: in-bound samples unchanged; a spike clipped to the bound; the despiked candidate equals `reconstruct_mageq` on the clipped band-passed z
@@ -221,10 +221,10 @@ volume 100, same sentences, same bed/fan surface text, laptop not moved). The co
     - The verdict uses z_mageq_sc only; perfect exploratory candidates with an empty z_mageq_sc give no signal observed
     - Run them and record that they fail
     - _Requirements: Amendment 10A_
-  - [ ] 10.2 Implement `src/vibrations/signcons.py`, the `freeze.py` and `confirmatory.py` changes, and a software-only `confirmatory-precheck` subcommand in `scripts/loopback.py`; wiener.py, wiener_precheck.py, reconstruct.py and mageq.py untouched
-  - [ ] 10.3 Hook edit: `guard-frozen-files` protects frozen_h_sc.npz, with a test (own commit)
-  - [ ] 10.4 Example test for Property 15
-  - [ ] 10.5 Run the full suite; commit only if pytest exits 0
+  - [x] 10.2 Implement `src/vibrations/signcons.py`, the `freeze.py` and `confirmatory.py` changes, and a software-only `confirmatory-precheck` subcommand in `scripts/loopback.py`; wiener.py, wiener_precheck.py, reconstruct.py and mageq.py untouched
+  - [x] 10.3 Hook edit: `guard-frozen-files` protects frozen_h_sc.npz, with a test (own commit)
+  - [x] 10.4 Example test for Property 15
+  - [x] 10.5 Run the full suite; commit only if pytest exits 0 (exit 0, 688 passed, 0 skipped)
   - [ ] 10.6 **Stop.** Do not run the C/D precheck, calibrate, freeze or confirmatory-run
   - [ ] 7.3 (after task 8) **Stop.** Report the commands the user runs, in this order, each with `--i-am-hands-off` and the same bed/fan surface text: `calibrate`, then `wiener-run`. State that no task ran either. Do not run them
 - [ ] Post-run follow-up (not part of 10A): give the A/B Wiener precheck tests a temporary cache via a monkeypatch in the test file

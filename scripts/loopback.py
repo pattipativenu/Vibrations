@@ -120,6 +120,36 @@ def cmd_wiener_precheck(args) -> int:
     return 0 if out["passed"] else 3
 
 
+def cmd_confirmatory_precheck(args) -> int:
+    """Software-only C/D z_mageq_sc code-path precheck. Plays nothing; no sensor, no microphone."""
+    from vibrations import confirmatory as CF
+    print("SIMULATED software precheck. No playback, no sensor, microphone: OFF.")
+    try:
+        rep = CF.check_no_overlap()
+    except RN.PlanRefused as e:
+        print(f"plan refused: {e}", file=sys.stderr)
+        return 2
+    print("content-word sets and pairwise overlaps (all must be empty):")
+    for k, v in rep["content"].items():
+        print(f"  {k}: {v}")
+    for k, v in rep["pairs"].items():
+        print(f"  {k}: {v}")
+    out = CF.run_cd_precheck()
+    print(f"\nlabel: {CF.CD_PRECHECK_LABEL}")
+    print(f"unflipped hard gate: {'PASS' if out['passed'] else 'FAIL'}; rules {out['rules']}; "
+          f"negative control met rules={out['negative_control_met_rules']}")
+    fl = out["flipped"]
+    print(f"flipped case (reported only): {fl['result']}; rules {fl['rules']}; share of bins with "
+          f"C >= 0.5: {fl['frozen_share']['n']}/{fl['frozen_share']['total']} with Frozen_H, "
+          f"{fl['sc_share']['n']}/{fl['sc_share']['total']} with H_sc")
+    print(f"saved: {out['gate_file']}")
+    if not out["passed"]:
+        return 3
+    if out.get("stop_before_calibration"):
+        print("STOP: the flipped case did not meet the rules. Report these numbers; do not tune "
+              "anything to make it pass, and do not calibrate.")
+        return 4
+    return 0
 def cmd_freeze(args) -> int:
     from vibrations import freeze as FZ
     print("COMPUTE ONLY. No playback, no sensor, no hardware.")
@@ -274,6 +304,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="Loopback pipeline")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("wiener-precheck")
+    sub.add_parser("confirmatory-precheck")
     p = sub.add_parser("freeze")
     p.add_argument("calibration_dir")
     for name in ("calibrate", "wiener-run", "confirmatory-run"):
@@ -298,6 +329,8 @@ def main() -> int:
     p.add_argument("--dry-run", action="store_true",
                    help="print the plan and play nothing (no volume change, no Hardware)")
     args = ap.parse_args()
+    if args.cmd == "confirmatory-precheck":
+        return cmd_confirmatory_precheck(args)
     if args.cmd == "wiener-precheck":
         return cmd_wiener_precheck(args)
     if args.cmd == "freeze":

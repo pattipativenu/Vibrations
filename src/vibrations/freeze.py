@@ -12,6 +12,7 @@ import soundfile as sf
 from vibrations import wiener as W
 
 FROZEN_NAME = "frozen_h.npz"
+FROZEN_SC_NAME = "frozen_h_sc.npz"
 
 
 def _lag_line(lg) -> str:
@@ -38,13 +39,17 @@ def _diagnose_repeats(cal_dir: str, log) -> None:
 
 def run_freeze(cal_dir: str, log=print) -> int:
     """Return 0 on success, 2 for a structural refusal, 3 when too few repeats were usable."""
+    from vibrations import signcons as SC
     out_path = os.path.join(cal_dir, FROZEN_NAME)
-    if os.path.exists(out_path):
-        log(f"refused: {out_path} already exists and is never overwritten; "
-            f"sha256 {W.sha256_file(out_path)}")
+    sc_path = os.path.join(cal_dir, FROZEN_SC_NAME)
+    existing = [p for p in (out_path, sc_path) if os.path.exists(p)]
+    if existing:
+        log(f"refused: {existing[0]} already exists and neither frozen H file is ever overwritten; "
+            f"sha256 {W.sha256_file(existing[0])}")
         return 2
     try:
         fh = W.estimate_frozen_h(cal_dir)
+        fh_sc, sc_report = SC.estimate_frozen_h_sc(cal_dir)
     except W.TooFewRepeats as e:
         log(f"freeze refused: {e}. Nothing saved. Per-repeat lags:")
         _diagnose_repeats(cal_dir, log)
@@ -53,8 +58,10 @@ def run_freeze(cal_dir: str, log=print) -> int:
         log(f"freeze refused: {e}")
         return 2
     sha = W.save_frozen_h(fh, out_path)
+    sc_sha = SC.save_frozen_h_sc(fh_sc, sc_path)
     log(f"frozen H from {cal_dir}")
     log(f"saved {out_path}\nsha256 {sha}")
+    log(f"sign-consistent H_sc saved {sc_path}\nsha256 {sc_sha}")
     log(f"usable repeats ({len(fh.lags)}), matched-filter lag per repeat:")
     for lg in fh.lags:
         log(_lag_line(lg))
@@ -70,7 +77,20 @@ def run_freeze(cal_dir: str, log=print) -> int:
     for f, c in zip(fh.f[m], fh.C[m]):
         log(f"bin {f:3.0f} Hz  C {c:.3f}{'  (>= gate)' if c >= W.GATE else ''}")
     share = float(np.mean(fh.C[m] >= W.GATE))
-    log(f"share of bins with C >= 0.5: {share:.3f} ({int((fh.C[m] >= W.GATE).sum())} of {int(m.sum())})")
+    log(f"share of bins with C >= 0.5 (Frozen_H): {share:.3f} "
+        f"({int((fh.C[m] >= W.GATE).sum())} of {int(m.sum())})")
+    m_sc = (fh_sc.f >= W.BAND[0]) & (fh_sc.f <= W.BAND[1])
+    share_sc = float(np.mean(fh_sc.C[m_sc] >= W.GATE))
+    log(f"share of bins with C >= 0.5 (H_sc): {share_sc:.3f} "
+        f"({int((fh_sc.C[m_sc] >= W.GATE).sum())} of {int(m_sc.sum())})")
+    log(f"sign-consistent H_sc: majority sign {sc_report['majority_sign']:+d}; "
+        f"{sc_report['changed_count']} repeat(s) changed")
+    for row in sc_report["repeats"]:
+        suffix = " CHANGED" if row["changed"] else ""
+        suffix += " FLAGGED" if row["flagged"] else ""
+        log(f"  {row['repeat']}: absolute peak lag {row['abs_peak_lag']:+d} "
+            f"sign {np.sign(row['abs_peak_corr']):+.0f}; chosen {row['chosen_lag']:+d} "
+            f"sign {np.sign(row['chosen_corr']):+.0f}{suffix}")
     from vibrations import mageq as M
     g = M.gain_summary(fh)
     log(f"z_mageq gain (exploratory, report-only): min {g['min_db']:+.1f} dB, max "

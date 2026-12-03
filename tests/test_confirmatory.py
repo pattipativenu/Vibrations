@@ -18,6 +18,7 @@ from vibrations import freeze as FZ
 from vibrations import mageq as M
 from vibrations import runs as RN
 from vibrations import scoring as Sc
+from vibrations import signcons as SC
 from vibrations import swcontrol as SW
 from vibrations import tone_response as tr
 from vibrations import wiener as W
@@ -77,7 +78,7 @@ class CDPrecheckWhisper(FakeTools):
         return super().__call__(cmd, **kw)
 
 
-GOOD = {"C1_z_mageq": Cc, "C2_z_mageq": Cc, "D_z_mageq": Dd}
+GOOD = {"C1_z_mageq_sc": Cc, "C2_z_mageq_sc": Cc, "D_z_mageq_sc": Dd}
 
 
 # ---------------------------------------------------------------- fixtures
@@ -243,7 +244,7 @@ def test_plan_changes_only_reconstruction(env):
     p = plan_for(env)
     assert p.controlled.change["changed_variables"] == ["reconstruction"]
     assert p.controlled.run_variables.reconstruction == CF.RECONSTRUCTION
-    assert p.controlled.primary_axis == "z_mageq"
+    assert p.controlled.primary_axis == "z_mageq_sc"
     assert dict(p.controlled.sw.sentences) == CF.SENTENCES
 
 
@@ -395,7 +396,7 @@ def test_prereg_contents(env):
     p = plan_for(env)
     path, sha = CF.write_or_check_prereg(p, git_info=lambda: ("deadbeef", True))
     d = json.load(open(path))
-    assert d["session_type"] == CF.SESSION_TYPE and d["primary_axis"] == "z_mageq"
+    assert d["session_type"] == CF.SESSION_TYPE and d["primary_axis"] == "z_mageq_sc"
     assert d["sentences"] == CF.SENTENCES
     assert set(d["played_sha256"]) == {"C", "D"} and all(len(v) == 64 for v in d["played_sha256"].values())
     assert d["overlap"]["pairs"]["C|D"] == []
@@ -444,7 +445,7 @@ def test_full_run_signal_and_strong(env):
     hw, _ = fake_hw(Clock())
     out = run(env, plan_for(env), hw)
     assert out["result"] == Sc.SIGNAL
-    assert out["primary_axis"] == "z_mageq"
+    assert out["primary_axis"] == "z_mageq_sc"
     assert out["strong_signal"] is True
     for label in ("silent1", "C1", "C2", "silent2", "D"):
         m = RN.read_manifest(out["run_dirs"][label])
@@ -453,24 +454,26 @@ def test_full_run_signal_and_strong(env):
         assert CF.DATA_LABEL in m["data_label"] or m["data_label"] == CF.DATA_LABEL
         assert CF.DISCLOSURE in m["disclosures"]
         listed = {v["candidate"] for v in m["recon"].values()}
-        assert listed == {"x", "y", "z", "pc1", "z_fixedlag", "z_prev", "z_mageq"}
-        assert m["transcripts"]["z_mageq"]["label"] == "primary"
-        for c in ("x", "y", "z", "pc1", "z_fixedlag", "z_prev"):
+        assert listed == {"x", "y", "z", "pc1", "z_fixedlag", "z_prev", "z_mageq",
+                          "z_mageq_sc", "z_mageq_sc_despike", "z_wiener_sc"}
+        assert m["transcripts"]["z_mageq_sc"]["label"] == "primary"
+        for c in ("x", "y", "z", "pc1", "z_fixedlag", "z_prev", "z_mageq",
+                  "z_mageq_sc_despike", "z_wiener_sc"):
             assert "exploratory" in m["transcripts"][c]["label"]
 
 
-def test_verdict_uses_z_mageq_only(env):
-    # z (Wiener) perfect, z_mageq empty -> still no signal
+def test_verdict_uses_z_mageq_sc_only(env):
+    # z (Wiener) perfect, z_mageq_sc empty -> still no signal
     only_z = {"C1_z": Cc, "C2_z": Cc, "D_z": Dd}
     hw, _ = fake_hw(Clock())
     out = run(env, plan_for(env), hw, tools=CDWhisper(only_z))
     assert out["result"] == Sc.NO_SIGNAL
-    assert "z_mageq" in out["per_candidate"] and "z" not in out["per_candidate"]
+    assert "z_mageq_sc" in out["per_candidate"] and "z" not in out["per_candidate"]
 
 
 def test_strong_signal_reported_but_does_not_change_verdict(env):
     # C1 wrong (rule b fails), C2 and D correct -> strong True, verdict no signal
-    tools = CDWhisper({"C1_z_mageq": Dd, "C2_z_mageq": Cc, "D_z_mageq": Dd})
+    tools = CDWhisper({"C1_z_mageq_sc": Dd, "C2_z_mageq_sc": Cc, "D_z_mageq_sc": Dd})
     hw, _ = fake_hw(Clock())
     out = run(env, plan_for(env), hw, tools=tools)
     assert out["result"] == Sc.NO_SIGNAL
@@ -577,6 +580,57 @@ def test_cli_registers_confirmatory_run(cli, monkeypatch):
     assert seen == [("s", "d", "p")]
 
 
+# ---------------------------------------------------------------- confirmatory-precheck CLI (Amendment 10A)
+def _stub_precheck(monkeypatch, passed=True, flipped_passed=True, tmp="x"):
+    def fake(root=RN.ROOT, **kw):
+        flip = {"passed": flipped_passed, "result": Sc.SIGNAL if flipped_passed else Sc.NO_SIGNAL,
+                "rules": {"a": True, "b": flipped_passed, "c": flipped_passed},
+                "frozen_share": {"n": 14, "total": 67}, "sc_share": {"n": 60, "total": 67}}
+        return {"passed": passed, "result": Sc.SIGNAL if passed else Sc.NO_SIGNAL,
+                "rules": {"a": True, "b": passed, "c": passed}, "not_met": [],
+                "negative_control_met_rules": False, "label": CF.CD_PRECHECK_LABEL,
+                "gate_file": f"{tmp}/cd_x.json", "unflipped": {"passed": passed}, "flipped": flip,
+                "stop_before_calibration": not flipped_passed}
+    monkeypatch.setattr(CF, "run_cd_precheck", fake)
+
+
+def test_cli_confirmatory_precheck_registered(cli, monkeypatch):
+    seen = []
+    monkeypatch.setattr(cli, "cmd_confirmatory_precheck", lambda a: seen.append(1) or 0)
+    monkeypatch.setattr("sys.argv", ["x", "confirmatory-precheck"])
+    assert cli.main() == 0 and seen == [1]
+
+
+def test_cli_confirmatory_precheck_prints_overlap_label_and_flipped_numbers(cli, monkeypatch, capsys):
+    _stub_precheck(monkeypatch)
+    assert cli.cmd_confirmatory_precheck(Args()) == 0
+    out = capsys.readouterr().out
+    assert "SIMULATED" in out and CF.CD_PRECHECK_LABEL in out
+    assert "C|D" in out and "[]" in out                       # content-word overlap printed
+    assert "14/67" in out and "60/67" in out                  # flipped case: Frozen_H vs H_sc
+
+
+def test_cli_confirmatory_precheck_unflipped_failure_exits_3(cli, monkeypatch):
+    _stub_precheck(monkeypatch, passed=False)
+    assert cli.cmd_confirmatory_precheck(Args()) == 3
+
+
+def test_cli_confirmatory_precheck_flipped_failure_exits_4_and_says_stop(cli, monkeypatch, capsys):
+    _stub_precheck(monkeypatch, passed=True, flipped_passed=False)
+    assert cli.cmd_confirmatory_precheck(Args()) == 4
+    out = capsys.readouterr().out
+    assert "STOP" in out and "do not tune" in out.lower()
+
+
+def test_cli_confirmatory_precheck_refuses_overlap_before_running(cli, monkeypatch):
+    called = []
+    monkeypatch.setattr(CF, "run_cd_precheck", lambda *a, **k: called.append(1))
+    monkeypatch.setattr(CF, "check_no_overlap",
+                        lambda *a, **k: (_ for _ in ()).throw(RN.PlanRefused("overlap")))
+    assert cli.cmd_confirmatory_precheck(Args()) == 2
+    assert not called
+
+
 # ---------------------------------------------------------------- Property 14
 def test_property14_confirmatory_integrity(env):
     # held-out content words disjoint; verdict z_mageq only; strong never flips verdict; prereg immutable
@@ -584,10 +638,68 @@ def test_property14_confirmatory_integrity(env):
     for pair in rep["pairs"].values():
         assert pair == []
     p = plan_for(env)
-    assert p.controlled.primary_axis == "z_mageq"
+    assert p.controlled.primary_axis == "z_mageq_sc"
     path, sha = CF.write_or_check_prereg(p, git_info=lambda: ("c", False))
     d = json.load(open(path))
     d["sentences"] = {"C": "different text", "D": Dd}
     json.dump(d, open(path, "w"))
     with pytest.raises(WR.PreregViolation):
         CF.verify_prereg(path, sha, p.frozen_path)
+
+
+# ---------------------------------------------------------------- Amendment 10A (z_mageq_sc)
+def test_10a_planned_constants_use_sc_primary_and_settings():
+    rec = CF.planned_prereg_constants()
+    assert rec["primary_axis"] == "z_mageq_sc"
+    assert rec["signcons"] == SC.SIGNCONS and rec["despike"] == SC.DESPIKE
+
+
+def test_10a_prereg_requires_sc_h_and_refuses_setting_or_hash_change(env):
+    p = plan_for(env)
+    path, sha = CF.write_or_check_prereg(p, git_info=lambda: ("c", False))
+    d = json.load(open(path))
+    assert d["frozen_h_sc_sha256"] == W.sha256_file(os.path.join(env["cal"], "frozen_h_sc.npz"))
+    assert d["signcons"] == SC.SIGNCONS and d["despike"] == SC.DESPIKE
+    d["signcons"] = {**SC.SIGNCONS, "window_samples": 4}
+    json.dump(d, open(path, "w"))
+    with pytest.raises(WR.PreregViolation):
+        CF.verify_prereg(path, sha, p.frozen_path)
+
+
+def test_10a_verdict_uses_sc_primary_only(env):
+    # All exploratory candidates exact, primary empty: no signal observed.
+    tools = CDWhisper({"C1_z_mageq": Cc, "C2_z_mageq": Cc, "D_z_mageq": Dd,
+                       "C1_z_mageq_sc_despike": Cc, "C2_z_mageq_sc_despike": Cc,
+                       "D_z_mageq_sc_despike": Dd, "C1_z_wiener_sc": Cc,
+                       "C2_z_wiener_sc": Cc, "D_z_wiener_sc": Dd})
+    hw, _ = fake_hw(Clock())
+    out = run(env, plan_for(env), hw, tools=tools)
+    assert out["result"] == Sc.NO_SIGNAL and out["primary_axis"] == "z_mageq_sc"
+    assert "stop and report no signal observed" in out["report_text"]
+
+
+def test_10a_cd_precheck_records_unflipped_hard_gate_and_flipped_report(tmp_path, noise):
+    root = str(tmp_path / "loop")
+    out = CF.run_cd_precheck(root=root, noise_paths=noise, cache_dir=str(tmp_path / "cache"),
+                             run=CDPrecheckWhisper(True), log=lambda s: None)
+    assert out["unflipped"]["passed"] is True
+    assert {"rules", "transcripts", "frozen_share", "sc_share"} <= set(out["flipped"])
+    assert out["passed"] is True                 # flipped does not move the gate
+
+
+def test_10a_cd_precheck_flipped_failure_reports_and_stops(tmp_path, noise):
+    root = str(tmp_path / "loop")
+    # Main unflipped recognises sentences; flipped case's fake recognizer emits empty text.
+    out = CF.run_cd_precheck(root=root, noise_paths=noise, cache_dir=str(tmp_path / "cache"),
+                             run=CDPrecheckWhisper(True), flipped_run=CDPrecheckWhisper(False),
+                             log=lambda s: None)
+    assert out["unflipped"]["passed"] is True
+    assert out["flipped"]["passed"] is False
+    assert out["stop_before_calibration"] is True
+    assert CF.cd_precheck_ok(root)[0] is True      # unflipped is the only hard gate
+
+
+def test_10a_disclosure_mentions_seen_data_and_no_cd_transcript():
+    assert "seen before adoption" in CF.SC_DISCLOSURE
+    assert "A1 0.625" in CF.SC_DISCLOSURE and "A2 0.25" in CF.SC_DISCLOSURE and "B 0.0" in CF.SC_DISCLOSURE
+    assert "not chosen from any C/D transcript" in CF.SC_DISCLOSURE
