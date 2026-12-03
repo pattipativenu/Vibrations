@@ -17,10 +17,10 @@ Nothing in the run directory was modified. The generator script is reproduced at
 
 | Capture | VAD segments | Own WER raw / norm | Other WER raw / norm | Silent words | Transcript |
 |---|---|---|---|---|---|
-| silent1 | 0 | - | - | 0 | `` |
+| silent1 | 0 | - | - | 0 | (empty) |
 | C1 | 1 | 0.400 / 0.200 | 1.222 / 1.222 | - | `The copper lanterns glowed beside Quiet Garden after the evening rain.` |
 | C2 | 1 | 0.100 / 0.100 | 1.111 / 1.111 | - | `The lanterns glowed beside quiet gardens after the evening rain.` |
-| silent2 | 0 | - | - | 0 | `` |
+| silent2 | 0 | - | - | 0 | (empty) |
 | D | 1 | 0.556 / 0.333 | 1.000 / 1.000 | - | `Three Silver Kites circled above distant river zones.` |
 
 Mean own normalized WER: 0.211
@@ -116,7 +116,7 @@ w("| Capture | VAD segments | Own WER raw / norm | Other WER raw / norm | Silent
 w("|---|---|---|---|---|---|")
 for row in r["z_mageq_rows"]:
     if "words" in row:
-        w(f"| {row['capture']} | {row['vad_segments']} | - | - | {row['words']} | `{row['transcript']}` |")
+        w(f"| {row['capture']} | {row['vad_segments']} | - | - | {row['words']} | {('`' + row['transcript'] + '`') if row['transcript'] else '(empty)'} |")
     else:
         w(f"| {row['capture']} | {row['vad_segments']} | {row['own_raw']:.3f} / {row['own_norm']:.3f} | "
           f"{row['other_raw']:.3f} / {row['other_norm']:.3f} | - | `{row['transcript']}` |")
