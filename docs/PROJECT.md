@@ -74,3 +74,29 @@ verdict "no signal observed", unchanged by this work). Spec: `.kiro/specs/wiener
   invalidate the precheck hash, so the comment stays until a deliberate precheck rerun.
 - UNVERIFIED: placement unchanged from the previous run (user's statement); H stable between calibration and speech runs;
   cause of A2's sign flip in the post-hoc analysis; STFT-domain inverse vs the post-hoc whole-FFT results.
+## wiener-inverse-run: completed real session (2026-12-03)
+- Calibration: `runs/loopback/20261203_163416_110278_calibration`; five chirp repeats were usable
+  (matched-filter z-scores 24.8-27.0), with no exclusions. `frozen_h.npz` SHA-256:
+  `366e05421e6245443f1329087dcc96ca784a6d6c16e949df1151d63885590b83`.
+- Calibration coherence reached the fixed C >= 0.5 gate in 14 of 67 1 Hz bins (0.209 share), chiefly
+  103-115 Hz plus 117 Hz. The gate, band and all other pre-registered constants stayed unchanged.
+- The official, pre-registered Wiener z result is **no signal observed**. Both silent z transcripts
+  were empty; A1, A2 and B z transcripts were empty, so rules (b) and (c) were not met. This result
+  does not change the pinned controlled 40x verdict, also "no signal observed".
+- Exploratory `z_mageq` (magnitude-only equalization, 5-bin RMS |Frozen_H| smoothing, 0 to +20 dB,
+  no coherence gate, no phase correction) did not meet its rules: rule (b) failed for A1. Its silent
+  transcripts were empty. B transcribed exactly: "Seven purple umbrellas drifted across the harbor."
+  A2 transcribed a partial correct phrase: "against the old fence." A1 transcribed the wrong text:
+  "That's the point." It is exploratory, not the pre-registered z, and never changes the verdict.
+- The `z_mageq` gain ranged from +0.0 to +20.0 dB; 11 of 67 calibration-grid bins were at the cap.
+  Its |Frozen_H| input can be biased low where chirp repeats align poorly, raising gain up to the cap:
+  UNVERIFIED.
+- Diagnostics: speech A2's matched-filter correlation sign was negative while A1 and B were positive.
+  Calibration repeat 5 was positive while repeats 1-4 were negative. Causes of both sign flips are
+  UNVERIFIED. A1-vs-A2 z coherence averaged 0.156 over 81.25-148.75 Hz. Whether H stayed stable from
+  the calibration to the speech captures, and whether the placement was unchanged beyond its recorded
+  surface text, are UNVERIFIED.
+- `prereg.json` was written at clean commit `e6ef48a`; it and every listed `z_mageq` WAV verified
+  against their manifest SHA-256. Whisper received only listed reconstruction WAVs, with no prompt.
+  This is one session on one MacBook Air M4 with bed and fan not varied; it is not proof of a general
+  method.
