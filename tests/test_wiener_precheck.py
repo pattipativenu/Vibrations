@@ -55,6 +55,21 @@ class FakeTools:
         return type("R", (), {"stdout": "", "stderr": "", "returncode": 0})()
 
 
+@pytest.fixture(autouse=True)
+def temp_cache(tmp_path, monkeypatch):
+    """Post-run follow-up: the A/B precheck builds its Played_WAVs in a temporary cache, never in
+    the real cache/loopback/ (a fake tone there would be reused by a real run)."""
+    import vibrations.source as S
+    cache = tmp_path / "tmpcache"
+    real = S.cached_played
+
+    def redirected(*a, **k):
+        k["cache_dir"] = str(cache)
+        return real(*a, **k)
+    monkeypatch.setattr(S, "cached_played", redirected)
+    return cache
+
+
 @pytest.fixture
 def noise(tmp_path):
     return [write_noise(tmp_path / "n1.csv", 95.0, 1), write_noise(tmp_path / "n2.csv", 95.0, 2)]
@@ -69,6 +84,15 @@ def no_hardware(monkeypatch):
 
 PASS_ANSWERS = {"pc_A": Sc.SENTENCES["A"], "pc_B": Sc.SENTENCES["B"], "pc_silence": "",
                 "neg_A": "", "neg_B": "", "neg_silence": ""}
+
+
+def test_ab_precheck_builds_wavs_in_the_temporary_cache(tmp_path, noise, no_hardware, temp_cache):
+    WP.run_precheck(root=str(tmp_path / "loop"), noise_paths=noise, run=FakeTools(PASS_ANSWERS),
+                    log=lambda s: None)
+    idx = json.load(open(temp_cache / "index.json"))
+    texts = {v["text"] for v in idx.values()}
+    assert {Sc.SENTENCES["A"], Sc.SENTENCES["B"]} <= texts
+    assert all(v["path"].startswith(str(temp_cache)) for v in idx.values())
 
 
 def test_synthetic_h_non_flat():

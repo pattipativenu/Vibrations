@@ -195,6 +195,19 @@ def test_controlled_run_signal_observed(tmp_path):
     assert calls[-1] == ("set_volume", 50)
 
 
+def test_controlled_live_log_line_unchanged_for_z_primary(tmp_path):
+    run = FakeTools()
+    hw, _ = fake_hw(Clock())
+    seed_gate(tmp_path, run)
+    plan = C.build_plan(SURFACE, root=str(tmp_path), slice_root=str(REPO / "runs/slice"))
+    lines = []
+    C.run_controlled(plan, hw, root=str(tmp_path), cache_dir=str(tmp_path / "c"),
+                     run=run, log=lines.append)
+    per_capture = [l for l in lines if "[real] z: vad=" in l]
+    assert len(per_capture) == 5
+    assert any(l.startswith("  A1 [real] z: vad=1") for l in per_capture)
+
+
 def test_controlled_run_no_signal_when_silence_speaks(tmp_path):
     run = FakeTools({"silent1": "", "silent2": "Thank you.", "A1": Sc.SENTENCES["A"],
                      "A2": Sc.SENTENCES["A"], "B": Sc.SENTENCES["B"],

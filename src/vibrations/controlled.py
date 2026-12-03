@@ -222,7 +222,8 @@ def _one_run(label, key, plan, hw, played, s, params, sentences, cfg, root, run,
         silent_words=({c: Sc.word_count(texts[c]) for c in names}
                       if key is None else None), timings_s=timings)
     RN.set_status(rd, RN.STATUS_COMPLETE)
-    log(f"  {label} [real] z: vad={tx['z']['vad_segments']} text={texts['z']!r}")
+    pa = plan.primary_axis
+    log(f"  {label} [real] {pa}: vad={tx[pa]['vad_segments']} text={texts[pa]!r}")
     return {"label": label, "ref_key": key, "texts": texts}
 
 

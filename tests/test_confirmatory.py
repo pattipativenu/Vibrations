@@ -580,6 +580,19 @@ def test_cli_registers_confirmatory_run(cli, monkeypatch):
     assert seen == [("s", "d", "p")]
 
 
+# ---------------------------------------------------------------- live per-capture log line
+def test_live_log_line_shows_the_primary_axis(env):
+    lines = []
+    hw, _ = fake_hw(Clock())
+    CF.run_confirmatory(plan_for(env), hw, root=env["root"], cache_dir=env["cache"],
+                        run=CDWhisper(GOOD), log=lines.append, git_info=lambda: ("c", False))
+    per_capture = [l for l in lines if "[real]" in l and "vad=" in l]
+    assert len(per_capture) == 5
+    for l in per_capture:
+        assert "[real] z_mageq_sc: vad=" in l and "[real] z: vad=" not in l
+    assert any("C1 [real] z_mageq_sc: vad=1" in l and Cc in l for l in per_capture)
+
+
 # ---------------------------------------------------------------- confirmatory-precheck CLI (Amendment 10A)
 def _stub_precheck(monkeypatch, passed=True, flipped_passed=True, tmp="x"):
     def fake(root=RN.ROOT, **kw):
