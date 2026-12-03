@@ -26,7 +26,7 @@ Reused unchanged: `tone_response` (`Capture`, `Hardware`, `audio_state`, `check_
 `scripts/posthoc_controlled_analysis.py` stays unchanged as a record; its matched-filter and spectra
 logic is ported once into `wiener.py`.
 
-## Decisions needing approval
+## Decisions (D1-D8 approved; D7, D8 and R1 amended by the user)
 
 - **D1 (clarifies Req 6.1): the precheck simulates its own calibration.** The 0.5 gate needs
   coherence values, and "does not use Frozen_H" leaves none. The precheck therefore passes a simulated
@@ -57,22 +57,26 @@ logic is ported once into `wiener.py`.
   (~184 s), but A, B and silence need 91.3 + 102.0 + 91.3 s plus the negative-control inputs. Each input
   takes a contiguous segment of the concatenated stream (silent1 then silent2) at a recorded offset,
   wrapping around when it runs out. Reused noise is disclosed in the precheck file.
-- **D7: one chosen precheck SNR, fixed in code: +10 dB in the 81.25-148.75 Hz band** (a chosen value,
-  not a measured one). The gate accepts a saved pass only if its SNR equals this constant. Changing it
-  is a design change, not a rerun. Every precheck attempt is saved, so a failed attempt cannot be
-  silently replaced.
-- **D8 (Req 3.3 and 8.5 wording): the surface of the Previous_Real_Run was logged.** Its manifests
-  record "On a bed in my bedroom, on a soft surface; lid open; fan running in the room; setup details
-  not otherwise logged (unknown)". Only the earlier slice and sweeps had no logged surface. The
-  requirements say "never logged for the Previous_Real_Run", which is inaccurate. The design implements
-  the disclosure as a fixed string; proposed wording: "A Calibration_Capture was taken before the speech
-  runs. The surface text is identical to the Previous_Real_Run's recorded text; placement beyond that
-  text was not logged, so unchanged placement is the user's statement, UNVERIFIED." The requirements
-  need an edit for this, which I have not made.
-- **R1 (risk, not a decision): the alignment uses the known Played_WAV.** In a real eavesdropping
-  setting the playback is unknown. The lag is one integer per capture and the report says so, but a
-  matched filter selects the lag that best fits the true signal. Alternative: the saved `play_start`
-  marker plus a fixed median calibration lag, which uses no speech information.
+- **D7: one chosen gating precheck SNR, fixed in code: +10 dB in the 81.25-148.75 Hz band** (a chosen
+  value, not a measured one). The gate accepts a saved pass only if its SNR equals this constant.
+  Changing it is a design change, not a rerun. Every precheck attempt is saved, so a failed attempt
+  cannot be silently replaced. **Non-gating sweep:** the same precheck also runs at +5, 0 and -5 dB,
+  saved in a separate file labelled "simulated, SNR chosen". The sweep is reported only. It cannot
+  change the plan, cannot satisfy or block the gate, and `precheck_ok` never reads it.
+- **D8 (accepted; Req 3.3 and 8.5 edited): the surface of the Previous_Real_Run was logged.** Its
+  manifests record "On a bed in my bedroom, on a soft surface; lid open; fan running in the room; setup
+  details not otherwise logged (unknown)". The disclosure is a fixed string: "A Calibration_Capture was
+  taken before the speech runs. The surface text is identical to the Previous_Real_Run's recorded text;
+  placement beyond that text was not logged, so unchanged placement is the user's statement,
+  UNVERIFIED."
+- **R1 (resolved): the alignment keeps the matched-filter lag on the known Played_WAV (D4,
+  pre-registered).** Every speech-run manifest records `alignment: "supervised (matched filter on the
+  known Played_WAV; would not exist for an unknown source)"`, and the report repeats it. One extra
+  candidate, **`z_fixedlag`**, is reconstructed with the same Wiener inverse but aligned by the saved
+  `play_start` marker plus the median calibration lag (the median of the five chirp repeat lags
+  relative to their own `play_start` marks), which uses no speech information. `z_fixedlag` is
+  exploratory only, is labelled "exploratory only", is listed in the manifest, and never enters the
+  verdict. The verdict stays on `z` (matched-filter lag).
 
 ## Architecture
 
@@ -87,7 +91,7 @@ flowchart TD
   PR --> RUN[controlled.run_controlled with Wiener reconstruction]
   RUN --> AL[wiener.match_lag per capture, lags recorded]
   AL --> WZ[wiener.wiener_z on z only, gate 0.5, lambda from calibration silence]
-  WZ --> RC[reconstruct: inverse shift -s, speech band-limit, x40, 16 kHz]
+  WZ --> RC[reconstruct: inverse shift -s, speech band-limit, x40, 16 kHz; z_fixedlag exploratory]
   RC --> TR[transcribe: provenance, VAD on]
   TR --> SC[scoring.signal_rules on z; x, y, pc1 exploratory]
 ```
@@ -140,7 +144,10 @@ def match_lag(z: np.ndarray, x: np.ndarray, rate: float, search_s: float = LAG_S
 def estimate_frozen_h(cal_dir: str) -> FrozenH: ...          # refuses any dir that is not kind=calibration
 def lambda_of(Pnn: np.ndarray, Pxx_speech: np.ndarray) -> np.ndarray: ...
 def wiener_z(y: np.ndarray, rate: float, fh: FrozenH, lam: np.ndarray, gate: float = GATE) -> np.ndarray: ...
+def fixed_lag_samples(fh: FrozenH, marks: dict) -> int: ...      # play_start marker + median calibration lag
 def reconstruct_wiener(t, xyz, played_ref, fh, p: ReconParams) -> tuple[dict, list[Lag], float]: ...
+# returns candidates x, y, pc1 (previous reconstruction), z (Wiener, matched-filter lag),
+# z_fixedlag (Wiener, fixed lag; exploratory only), z_prev (previous z; diagnostic)
 ```
 
 ```pascal
@@ -191,7 +198,8 @@ Preconditions, volume restore on every exit path and validity checks are the con
 ```python
 PRECHECK_SNR_DB = 10.0           # chosen (D7)
 def synthetic_h(f: np.ndarray) -> np.ndarray: ...     # fixed, non-flat
-def run_precheck(root=RN.ROOT, run=subprocess.run, log=print) -> dict: ...
+SWEEP_SNRS_DB = (5.0, 0.0, -5.0)   # non-gating, reported only
+def run_precheck(root=RN.ROOT, run=subprocess.run, log=print) -> dict: ...   # gating +10 dB, then the sweep
 def precheck_ok(root=RN.ROOT) -> tuple[bool, str]: ...
 ```
 
@@ -213,11 +221,15 @@ BEGIN
   negative <- inverse(noise only for A, B, silence) -> reconstruct -> transcribe -> signal_rules on z
   passed <- results meet signal rules AND negative control does NOT meet them
   APPEND outcome, label "simulated; noise from saved silent captures, not the calibration silent segment"
+  FOR snr IN {+5, 0, -5} DO                         // non-gating sweep, separate file
+    run the same chain at snr ; SAVE to wiener_precheck/<key>_sweep.json, label "simulated, SNR chosen"
+  END FOR
 END
 ```
 
 `precheck_ok` is true only if a saved file exists whose SNR equals `PRECHECK_SNR_DB`, whose params hash
-still matches the hash recorded before the run, and whose outcome is a pass.
+still matches the hash recorded before the run, and whose outcome is a pass. It never reads the sweep
+file.
 
 ### Extensions to existing modules
 
@@ -257,7 +269,8 @@ Calibration manifest (`kind: "calibration"`): `stimulus` (path, sha256, f0, f1, 
 }
 ```
 
-Speech-run manifests add `reconstruction`, `lag` (every field of `Lag`), `prereg_sha256`,
+Speech-run manifests add `reconstruction`, `alignment` (the supervised-alignment statement above),
+`lag` (every field of `Lag`), `fixed_lag_samples`, `prereg_sha256`,
 `frozen_h_sha256`, `calibration_dir`, `disclosures`, and the real/simulated label. Fields are format
 placeholders until a run writes them.
 
@@ -338,17 +351,23 @@ refuse.
 **Validates: Requirements 4.4, 5.2**
 
 ### Property 10: Provenance and scoring
-Whisper receives only listed Recon_WAVs; the verdict uses z only, and x, y, pc1 appear only as
-exploratory.
+Whisper receives only listed Recon_WAVs; the verdict uses z only, and x, y, pc1 and `z_fixedlag` appear
+only as exploratory and never change the verdict.
 
 **Validates: Requirements 4.2, 4.5, 5.1, 5.3, 5.4**
+
+### Property 11: The non-gating sweep cannot move the gate
+`precheck_ok` is identical with and without the sweep file present, and any sweep outcome leaves the
+plan and the gate unchanged.
+
+**Validates: Requirements 6.2, 6.3**
 
 ## Testing Strategy
 
 - Fake hardware only (`Hardware` guard); no `afplay`, sensor or real Whisper in unit tests. Whisper is
   faked for provenance and scoring tests.
 - `hypothesis` for Properties 1, 2, 3, 5 and 9 over seeded synthetic signals; example tests for
-  Properties 4, 6, 7, 8 and 10.
+  Properties 4, 6, 7, 8, 10 and 11.
 - The precheck itself (`wiener-precheck`) runs real Whisper on simulated data, not under pytest.
 - `--dry-run` prints the pinned run, the one-variable result, the precheck status, the frozen-H status
   and the files it would write, and plays nothing.
@@ -364,6 +383,7 @@ exploratory.
 | H at chirp level (peak 0.9, flat) equals H at speech level (lower per-bin power) | UNVERIFIED | 0.9 vs 0.3 sweep differences were mostly under the linear 9.5 dB |
 | H is stable between the calibration and the speech runs | UNVERIFIED | No second calibration is planned |
 | STFT-domain inverse matches the post-hoc whole-FFT results | UNVERIFIED (D2) | Precheck, then the run |
+| Fixed-lag alignment (no speech information) reaches the matched-filter result | UNVERIFIED | `z_fixedlag`, exploratory only |
 | Bed and fan effects | UNVERIFIED, not varied | A later one-variable run |
 | Success on one session | Not proof of a general method | Req 8.2 |
 

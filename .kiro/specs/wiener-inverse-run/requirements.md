@@ -116,8 +116,7 @@ the only difference is the reconstruction.
 2. THE system SHALL NOT move the laptop to a desk or change the surface for this run.
 3. THE one-variable check SHALL confirm that the only counted change from the Previous_Real_Run is
    the Wiener_Variable, and SHALL refuse the plan otherwise (loopback-pipeline Req 14.3). THE
-   one-variable statement SHALL disclose that a Calibration_Capture was taken before the speech
-   runs, and that the surface was unchanged but never logged for the Previous_Real_Run.
+   one-variable statement SHALL read: "A Calibration_Capture was taken before the speech runs. The surface text is identical to the Previous_Real_Run's recorded text; placement beyond that text was not logged, so unchanged placement is the user's statement, UNVERIFIED."
 4. THE playback preconditions, volume restore, capture validity checks and provenance SHALL behave
    as in the controlled run.
 
@@ -225,9 +224,7 @@ that the result can be read with its timing and stability caveats.
    NOT use pass/fail wording for any tone-sweep or calibration quantity.
 4. THE result of this run SHALL NOT retroactively change the controlled 40x verdict ("no signal
    observed"); it stands as its own run.
-5. THE report SHALL state, with the one-variable statement, that a Calibration_Capture was taken
-   before the speech runs, and that the surface was unchanged but never logged for the
-   Previous_Real_Run.
+5. THE report SHALL state, with the one-variable statement: "A Calibration_Capture was taken before the speech runs. The surface text is identical to the Previous_Real_Run's recorded text; placement beyond that text was not logged, so unchanged placement is the user's statement, UNVERIFIED."
 
 ## Out of scope (to confirm)
 
