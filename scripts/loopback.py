@@ -217,6 +217,43 @@ def cmd_wiener_run(args) -> int:
         return 4
     print(f"summary: {out['summary_dir']}")
     return 0
+def cmd_confirmatory_run(args) -> int:
+    from vibrations import confirmatory as CF
+    rc = _wiener_refusals(args)
+    if rc is not None:
+        return rc
+    if not args.calibration_dir:
+        print("plan refused: --calibration-dir is required", file=sys.stderr)
+        return 2
+    if not args.previous_session:
+        print("plan refused: --previous-session is required", file=sys.stderr)
+        return 2
+    sw = SW.Plan(wpm=args.wpm, sentences=(("C", CF.SENTENCES["C"]), ("D", CF.SENTENCES["D"])))
+    try:
+        plan = CF.build_confirmatory_plan(args.surface, args.calibration_dir,
+                                          args.previous_session, sw=sw,
+                                          build_played=not args.dry_run)
+    except CAL.PrecheckMissing as e:
+        print(f"REFUSED: {e}", file=sys.stderr)
+        return 3
+    except RN.PlanRefused as e:
+        print(f"plan refused: {e}", file=sys.stderr)
+        return 2
+    if args.dry_run:
+        print("\n".join(CF.dry_run_lines(plan)))
+        return 0
+    try:
+        out = CF.run_confirmatory(plan)
+    except (CF.PreregViolation, CAL.PrecheckMissing, RN.PlanRefused) as e:
+        print(f"REFUSED: {e}", file=sys.stderr)
+        return 2
+    except (tr.PreconditionError, tr.SensorMissing, tr.SensorDataError) as e:
+        print(f"aborted before/with no result: {type(e).__name__}: {e}", file=sys.stderr)
+        return 4
+    print(f"result on {out['primary_axis']}: {out['result']}; strong_signal="
+          f"{out.get('strong_signal')}")
+    print(f"summary: {out['summary_dir']}")
+    return 0
 def cmd_swcontrol(args) -> int:
     plan = SW.Plan(wpm=args.wpm)
     print("SIMULATED software-only control. No playback, no sensor, microphone: OFF.")
@@ -239,7 +276,7 @@ def main() -> int:
     sub.add_parser("wiener-precheck")
     p = sub.add_parser("freeze")
     p.add_argument("calibration_dir")
-    for name in ("calibrate", "wiener-run"):
+    for name in ("calibrate", "wiener-run", "confirmatory-run"):
         p = sub.add_parser(name)
         p.add_argument("--surface", required=True)
         p.add_argument("--wpm", type=int, default=170)
@@ -247,8 +284,10 @@ def main() -> int:
                        help="required to start playback: confirms Do Not Disturb and hands off")
         p.add_argument("--dry-run", action="store_true",
                        help="print the plan and play nothing (no volume change, no Hardware)")
-        if name == "wiener-run":
+        if name in ("wiener-run", "confirmatory-run"):
             p.add_argument("--calibration-dir", required=True)
+        if name == "confirmatory-run":
+            p.add_argument("--previous-session", required=True)
     p = sub.add_parser("swcontrol")
     p.add_argument("--wpm", type=int, default=170)
     p = sub.add_parser("controlled")
@@ -267,6 +306,8 @@ def main() -> int:
         return cmd_calibrate(args)
     if args.cmd == "wiener-run":
         return cmd_wiener_run(args)
+    if args.cmd == "confirmatory-run":
+        return cmd_confirmatory_run(args)
     if args.cmd == "swcontrol":
         return cmd_swcontrol(args)
     if args.cmd == "controlled":

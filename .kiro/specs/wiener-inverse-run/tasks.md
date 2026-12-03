@@ -194,4 +194,21 @@ volume 100, same sentences, same bed/fan surface text, laptop not moved). The co
   - [x] 8.3 Run the full suite; commit only if pytest exits 0
     - **Property 12**, **Property 13**
   - [ ] 8.4 Confirm `precheck_ok` is still true and show the planned prereg fields with z_mageq, without calibration or playback
+- [x] 9. Confirmatory held-out z_mageq session (Requirement 10, D10; fake hardware only)
+  - [x] 9.1 Write the failing tests first (`tests/test_confirmatory.py`)
+    - Content-word sets for A, B, C, D match the tokenizer; all five pairwise C/D-vs-A/B and C-vs-D intersections are empty; a planted overlap refuses the plan before any capture
+    - Silent runs make no play call and keep a C-length window; C's Played_WAV is the reference only
+    - The C/D code-path precheck is separate from the A/B attempt, labelled code-path only, records the `mageq.py` hash, and `cd_precheck_ok` is false if a source or param changes, the SNR differs, the outcome is not a pass, or the negative control meets the rules; the A/B `wiener_precheck/` attempt is untouched
+    - `prereg.json` holds `session_type`, `primary_axis: z_mageq`, the C/D text and Played_WAV hashes, the overlap result, the C/D precheck hash, the pinned Wiener session and the z_mageq settings; any change refuses reconstruction
+    - A full fake run: order `silent1, C1, C2, silent2, D`; z_mageq is primary; the verdict uses z_mageq only; the strong-signal tier is reported but never changes the verdict; x, y, pc1, z, z_prev, z_fixedlag are exploratory; an invalid capture gives "not evaluated"
+    - No play without the fresh calibration, the C/D precheck, the frozen H, the overlap check, the prereg and the one-variable check; `--i-am-hands-off` and `--dry-run` behave as for wiener-run
+    - The report has the fixed C/D framing, the one-variable-plus-held-out disclosure, and the stop-on-no-signal statement
+    - Run them and record that they fail
+    - _Requirements: 10.1-10.13_
+  - [x] 9.2 Implement `src/vibrations/confirmatory.py` (content words, overlap, C/D precheck, prereg, plan, run, report), the one generic-other-sentence edit in `controlled._one_run`, and a `confirmatory-run` subcommand in `scripts/loopback.py`; wiener.py, wiener_precheck.py, reconstruct.py and mageq.py untouched
+    - _Requirements: 10.1-10.13_
+  - [x] 9.3 Example test for Property 14
+    - **Property 14: confirmatory held-out integrity**
+  - [x] 9.4 Run the full suite; commit only if pytest exits 0
+    - Fixes before commit: the C/D precheck tests use a temporary cache, and an autouse fixture (`tests/conftest.py`) fails any test that changes the real `cache/loopback/`; a calibration that already holds a prereg.json or predates the saved C/D precheck pass is refused, with its age reported; a mid-run prereg failure writes a "not evaluated" summary and keeps every artifact (Req 10.11)
   - [ ] 7.3 (after task 8) **Stop.** Report the commands the user runs, in this order, each with `--i-am-hands-off` and the same bed/fan surface text: `calibrate`, then `wiener-run`. State that no task ran either. Do not run them

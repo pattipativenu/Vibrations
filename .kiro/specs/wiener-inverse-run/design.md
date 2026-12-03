@@ -106,6 +106,91 @@ logic is ported once into `wiener.py`.
     18.4 dB if the 150 Hz tone (+18.9) is included. No statement here treats them as a measured
     transfer-function tilt; the first measured |H| is the one `freeze` reports.
 
+## D10 (approved): confirmatory held-out z_mageq session (Requirement 10)
+
+The completed 20261203 session established only an exploratory result for z_mageq (B exact, A2
+partial, A1 wrong, rule (b) failed). The confirmatory session freezes z_mageq as the primary axis,
+with the unchanged D9 constants, before any fresh calibration or C/D transcript exists. It uses
+held-out source text so its evaluation is independent of the A/B transcripts already seen.
+
+New module `src/vibrations/confirmatory.py`, built on the existing pieces and touching no frozen
+file:
+
+- `SENTENCES = {"C": "Copper lanterns glowed beside quiet gardens after the evening rain.",
+  "D": "Three silver kites circled above distant rivers at dawn."}`; capture order
+  `silent1, C1, C2, silent2, D` (keys `None, C, C, None, D`).
+- `FUNCTION_WORDS` is the fixed 25-word set in Req 10.4. `content_words(text)` lowercases, keeps
+  `[a-z]+` tokens and removes the function words. `overlap_report({A,B,C,D})` returns the content
+  sets and the five pairwise intersections; `check_no_overlap` raises `PlanRefused` if any is
+  nonempty. This runs before any playback.
+- Silent runs make no play call and reuse C's Played_WAV only as the timing and lambda-denominator
+  reference (`ref_key = "C" if key is None else key`), the same silence handling the Wiener run uses
+  for sentence A. `confirmatory` builds its own `played` dict ({C, D, silence-of-C-length}) and never
+  calls `swcontrol.played_files` (which assumes A/B), so no frozen or A/B-specific code changes.
+- Per-capture work reuses `controlled._one_run` with `primary_axis = "z_mageq"`, so z_mageq gets the
+  `primary` transcript label and every other candidate is labelled exploratory. The one edit in
+  `controlled._one_run` picks the other sentence generically (`next(k for k in sentences if k != key)`),
+  which is unchanged for A/B and now also serves C/D. `confirmatory` orchestrates the capture loop and
+  its own summary rather than `run_controlled`, because the order, the primary axis, the prerequisites
+  (no software-control gate; a C/D code-path precheck instead) and the summary all differ.
+- `recon_fn` reuses `wiener.reconstruct_wiener` (x, y, pc1, z, z_prev, z_fixedlag) and adds
+  `mageq.reconstruct_mageq` as `z_mageq`, exactly as the Wiener run's recon_fn does, and re-verifies
+  the confirmatory prereg before each reconstruction.
+- Verdict: rules (a)(b)(c) on VAD-on z_mageq only (`scoring.evaluate(runs, "z_mageq")`). The strong-
+  signal tier is `sum(own_norm <= 0.5 for C1, C2, D) >= 2`, computed separately and reported beside
+  the verdict; it never replaces it. Any invalid capture makes the session `not evaluated`.
+
+### C/D code-path precheck
+
+`confirmatory.run_cd_precheck` reuses the frozen `wiener_precheck` building blocks (`synthetic_h`,
+`_apply_synth`, `_sim_capture`, `_sim_calibration`, `_load_noise`, `SYNTH`, `FS`, the +10 dB SNR and
+the saved silent1/silent2 noise paths) without editing `wiener_precheck.py`. It simulates
+`silent1, C1, C2, silent2, D`, reconstructs with `mageq.reconstruct_mageq` through the simulated
+`estimate_frozen_h`, applies the C/D rules and a pure-noise negative control, and saves to
+`runs/loopback/confirmatory_precheck/cd_<stamp>.json`, separate from the A/B `wiener_precheck/`
+attempt. It records the same source SHA-256 (`wiener.py`, `wiener_precheck.py`, `reconstruct.py`)
+plus `mageq.py`, and is labelled "simulated, z_mageq code-path only; not evidence about the real
+channel." `cd_precheck_ok(root)` is true only when a saved attempt passed with SNR == 10, the params
+and source hashes still match, and its negative control did not meet the rules. It never reads a
+sweep file and never touches the A/B attempt.
+
+### Pre-registration and one-variable disclosure
+
+`confirmatory_prereg` extends the Wiener prereg constants with `session_type:
+"confirmatory-held-out"`, `primary_axis: "z_mageq"`, the C/D text, content sets, overlap result and
+Played_WAV SHA-256, the C/D precheck path and hash, the pinned 20261203 Wiener session, and the
+strong-signal tier settings. It is written before the first play and re-verified before each
+reconstruction; a change to any z_mageq setting, the gate, band, lambda rule, lag window, C/D text or
+`mageq.MAGEQ` refuses reconstruction (`PreregViolation`).
+
+The formal `RunVariables` change against the Wiener session is only `reconstruction`
+("coherence-gated Wiener inverse" -> "magnitude-only equalization (z_mageq) primary"). This is not a
+single-variable causal comparison: the session also changes the source text (held out on purpose) and
+requires a fresh calibration. Both are disclosed. The required statement:
+
+"Against the completed 20261203 Wiener session, the formal RunVariables change only the primary
+reconstruction from the coherence-gated Wiener z to z_mageq. This confirmatory session also uses
+held-out C/D source text and a fresh required calibration; it is therefore not a one-variable causal
+comparison across sessions. The surface text is identical to the prior session's recorded text;
+placement beyond that text was not logged, so unchanged placement is the user's statement, UNVERIFIED."
+
+### Report framing
+
+Sections: (1) the primary z_mageq result and the pre-registered rules, labelled real and confirmatory
+on held-out C/D text; (2) the strong-signal tier beside it; (3) diagnostics (calibration lags, signs,
+coherence, gain range, C1/C2 agreement, supervised lags); (4) exploratory candidates (Wiener z,
+z_prev, z_fixedlag, x, y, pc1). The report states that a signal-observed result supports but does not
+prove a general method, that this is one session, that the prior Wiener verdict and its exploratory
+z_mageq outcome are unchanged, and that a no-signal result ends the plan (stop and report), not a new
+session.
+
+### Property 14: confirmatory held-out integrity
+The C/D content-word sets share no word with each other or with A or B; a nonempty overlap refuses the
+plan before any capture; the verdict uses z_mageq only; the strong-signal tier is reported but never
+changes the verdict; editing any C/D prereg field refuses reconstruction.
+
+**Validates: Requirements 10.1, 10.2, 10.4, 10.8, 10.9, 10.10**
+
 ## Architecture
 
 ```mermaid

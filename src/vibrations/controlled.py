@@ -117,7 +117,7 @@ def run_controlled(plan: ControlledPlan, hw: tr.Hardware | None = None,
 
 
 def _one_run(label, key, plan, hw, played, s, params, sentences, cfg, root, run, log,
-             run_dirs, recon_fn=None, extra_manifest=None):
+             run_dirs, recon_fn=None, extra_manifest=None, no_play_on_silent=False):
     from vibrations import transcribe as T
     rd = RN.new_run_dir(label, "real", root=root)
     run_dirs[label] = rd
@@ -158,7 +158,12 @@ def _one_run(label, key, plan, hw, played, s, params, sentences, cfg, root, run,
         hw.sleep(BASELINE_S)
         marks["play_start"] = cap.mark()
         t0 = time.time()
-        hw.play(played[file_key][0])
+        if no_play_on_silent and key is None:
+            # Req 10.3: a confirmatory silent run makes no play call; keep the reference-length
+            # window by waiting the reference WAV's duration instead.
+            hw.sleep(sf.info(played[file_key][0]).duration)
+        else:
+            hw.play(played[file_key][0])
         timings["playback_s"] = round(time.time() - t0, 2)
         marks["play_end"] = cap.mark()
         hw.sleep(TAIL_S)
@@ -208,7 +213,8 @@ def _one_run(label, key, plan, hw, played, s, params, sentences, cfg, root, run,
     pz = os.path.join(rd, m["recon"][f"{label}_{plan.primary_axis}"]["path"])
     vad_off = T.transcribe(pz, rd, vad=False, run=run)
     timings["transcribe_s"] = round(time.time() - t2, 2)
-    wer = ({c: Sc.score(texts[c], sentences[key], sentences["B" if key == "A" else "A"])
+    other_key = next((k for k in sentences if k != key), key)
+    wer = ({c: Sc.score(texts[c], sentences[key], sentences[other_key])
             for c in names} if key else None)
     RN.update_manifest(
         rd, sensor=dict(sensor, fs_hz=fs), transcripts=tx,

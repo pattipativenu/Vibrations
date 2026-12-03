@@ -253,6 +253,75 @@ pre-registered z, so that the effect of equalization can be seen without changin
 6. THE z_mageq settings SHALL NOT be retuned after transcripts are seen, and Frozen_H SHALL NOT be
    re-estimated for it.
 
+### Requirement 10: Confirmatory held-out session with z_mageq primary
+
+**User Story:** As the project owner, I want one pre-registered, held-out sentence session that uses
+z_mageq as the primary reconstruction, so that its result can be evaluated independently of the A/B
+transcripts already seen.
+
+#### Acceptance Criteria
+
+1. THE Confirmatory_Session SHALL use `z_mageq` as its only primary axis, with the unchanged D9
+   settings (|Frozen_H| magnitude, centred 5-bin RMS smoothing, maximum-in-band reference, 0 to
+   +20 dB gain, no coherence gate, no lambda, phase unchanged, supervised matched-filter lag, the
+   existing -73.75 Hz inverse shift and 40x speed-up). No setting SHALL be tuned after calibration,
+   freeze output or transcripts are seen.
+2. THE Confirmatory_Session SHALL use exactly these held-out source sentences, used in neither the
+   Previous_Real_Run nor the 20261203 Wiener session:
+   - C: "Copper lanterns glowed beside quiet gardens after the evening rain."
+   - D: "Three silver kites circled above distant rivers at dawn."
+   The capture order SHALL be `silent1`, `C1`, `C2`, `silent2`, `D`.
+3. `silent1` and `silent2` SHALL play no audio at all. Each silent capture SHALL keep a playback-
+   length analysis window equal to C's Played_WAV duration from its saved play-start marker, and
+   SHALL make no audio-playing call. C's Played_WAV SHALL be the known timing and lambda-denominator
+   reference only; it SHALL NOT be played in either silent run.
+4. Before any playback, THE system SHALL normalize A, B, C and D to lowercase alphabetic tokens and
+   form content-word sets by excluding the fixed function-word set {a, an, and, as, at, be, beside,
+   but, by, for, from, in, into, is, it, of, on, or, over, the, to, under, with, above, across,
+   against, after}. It SHALL report the content-word sets and the pairwise intersections of C with D,
+   C with A, C with B, D with A, and D with B, and SHALL refuse the plan before playback if any of
+   those intersections is nonempty.
+5. THE Confirmatory_Session SHALL take a fresh Calibration_Capture before the speech captures with
+   the same chirp, repeats, silent segment, peak 0.9, volume 100, 40x, +73.75 Hz, 81.25-148.75 Hz
+   band, Welch/STFT Hann 805/402 linear detrend and MIN_REPEAT_Z = 8. The same bed/fan surface text
+   SHALL be used; unchanged placement remains the user's statement, UNVERIFIED.
+6. THE system SHALL run and save a separate simulated z_mageq code-path precheck for C/D before the
+   fresh calibration or any speech playback, using the fixed synthetic H, the saved silent-run noise
+   source, the +10 dB gating SNR, the gate, the band, the lambda procedure and a pure-noise negative
+   control. It SHALL simulate silent1, C1, C2, silent2, D, apply the C/D rules of Criteria 9 and 10
+   to simulated z_mageq, and be labelled "simulated, z_mageq code-path only; not evidence about the
+   real channel." The existing A/B Wiener precheck attempt SHALL NOT be overwritten, relabelled or
+   reused as the C/D precheck.
+7. THE system SHALL refuse the speech run before playback if the fresh calibration is incomplete,
+   has fewer than three usable repeats, differs in recorded surface, volume or peak, lacks
+   frozen_h.npz, lacks an immutable preregistration, lacks a valid saved C/D z_mageq code-path
+   precheck, or fails the content-word-overlap check. Calibration coherence and the z_mageq gain
+   range SHALL be reported but SHALL NOT select, reject, replace or tune a calibration.
+8. THE preregistration SHALL be written before the first speech playback and SHALL record: the exact
+   C/D text, the normalized content-word sets and the pairwise-overlap result; the SHA-256 of each
+   C/D Played_WAV; all primary z_mageq settings; all unchanged capture, alignment, Welch/STFT, band,
+   lag, calibration-repeat and signal-rule constants; the fresh calibration and frozen-H hashes; the
+   C/D code-path precheck path and hash; the pinned 20261203 Wiener session; and the git commit and
+   dirty state. It SHALL be re-verified before every reconstruction, which SHALL refuse on any change.
+9. THE Confirmatory_Session SHALL call the primary result **signal observed** only if, on VAD-on
+   z_mageq: (a) both silent transcripts have zero normalized words; (b) each of C1, C2 and D has
+   own-sentence normalized WER strictly below its other-sentence normalized WER; and (c) each own
+   normalized WER is strictly below 1.0. Otherwise the primary result SHALL be **no signal observed**.
+10. THE report SHALL also state a separately computed tier, **strong signal**, true when own-sentence
+    normalized WER is at most 0.5 for at least two of C1, C2 and D. This tier SHALL be reported beside
+    the primary result and SHALL NOT replace it; it MAY be true even when the primary result is no
+    signal observed because another rule failed.
+11. IF any capture is invalid or cannot be reconstructed under the immutable preregistration, THEN the
+    Confirmatory_Session SHALL be **not evaluated**, retain all saved artifacts and state the reason.
+12. C1/C2 normalized repeat agreement SHALL be reported without a threshold and SHALL NOT alter the
+    result. Calibration coherence, chirp-repeat signs, lags, z_mageq gain, x/y/pc1, Wiener z, z_prev
+    and z_fixedlag are diagnostic only.
+13. THE report SHALL label this result as real and confirmatory on held-out C/D text, state that a
+    signal-observed result (including the strong-signal tier) supports but does not prove a general
+    method, and retain the prior 20261203 Wiener z verdict of "no signal observed" and its exploratory
+    z_mageq outcome unchanged. IF the primary result is no signal observed, THEN the plan SHALL be to
+    stop and report no signal observed, not to start or propose another session.
+
 ## Out of scope (to confirm)
 
 - Moving the laptop to a rigid desk: a separate future run, one variable at a time.
