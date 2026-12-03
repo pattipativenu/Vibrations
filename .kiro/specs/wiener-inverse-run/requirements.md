@@ -26,20 +26,35 @@ mark UNVERIFIED where not measured; no pass/fail wording for sweep results.
 
 ## Glossary
 
-- **Previous_Real_Run**: the completed controlled 40x run (`runs/loopback/..._controlled_summary`
-  and its five run dirs), whose verdict was "no signal observed". It is the baseline for the
-  one-variable rule (loopback-pipeline Req 14.3).
+- **Previous_Real_Run**: the user-authorized hands-off controlled 40x run, pinned to these exact
+  directories (no glob):
+  - summary: `runs/loopback/20261203_123258_703669_controlled_summary`
+  - silent1: `runs/loopback/20261203_122239_816656_silent1`
+  - A1: `runs/loopback/20261203_122445_151074_A1`
+  - A2: `runs/loopback/20261203_122645_492662_A2`
+  - silent2: `runs/loopback/20261203_122844_050825_silent2`
+  - B: `runs/loopback/20261203_123043_065807_B`
+  Its verdict was "no signal observed". It is the baseline for the one-variable rule
+  (loopback-pipeline Req 14.3). These five capture directories are the same captures the post-hoc
+  analysis read; the summary directory, created last, only records the signal-rules summary.
 - **Calibration_Capture**: one hands-off capture of a known stimulus (chirp or multisine) covering
   81.25-148.75 Hz, repeated N times (default N = 5) in a single run, at the same placement, volume
   and surface as the speech runs, recorded before the speech runs.
 - **Frozen_H**: the transfer-function estimate `H(f) = Pxy/Pxx` and coherence
   `Cxy(f) = |Pxy|^2/(Pxx Pyy)` computed ONLY from the Calibration_Capture (x = known stimulus,
   y = z capture), then fixed. H and coherence are never estimated from A, B, or the silent runs.
-- **Wiener_Reconstruction**: reconstruction that applies `Xhat(f) = Y(f) conj(H)/(|H|^2 + lambda)`
-  using Frozen_H, only in 81.25-148.75 Hz and only where `Cxy(f) >= 0.5`, then the existing inverse
-  shift (-s) and 40x speed-up.
+- **Wiener_Reconstruction**: reconstruction of the **z axis only** that applies
+  `Xhat(f) = Y(f) conj(H)/(|H|^2 + lambda(f))` using Frozen_H, only in 81.25-148.75 Hz and only
+  where `Cxy(f) >= 0.5`, then the existing inverse shift (-s) and 40x speed-up. x, y and pc1 use the
+  previous (band-limit-and-shift) reconstruction and are exploratory only.
+- **Lambda_Rule**: `lambda(f) = (PSD of a silent z capture) / (PSD of the speech Played_WAV being
+  reconstructed)`. It divides by the speech Played_WAV PSD, not the chirp PSD. Pre-registered and
+  not retunable after transcripts.
 - **Wiener_Variable**: the one new Run_Variable, "reconstruction = coherence-gated Wiener inverse",
   distinguishing this run from the Previous_Real_Run.
+- **Software_Precheck**: a software-only check, run and saved before any calibration or speech
+  playback, that a clean simulated capture passed through this same inverse, 0.5 gate and
+  Lambda_Rule still meets the Signal_Rules on z.
 - **Signal_Rules**: the existing rules on the primary axis z (loopback-pipeline Req 11.5): (a) both
   silent runs give 0 words with VAD on; (b) each sentence's own-sentence normalized WER strictly
   below the other; (c) each own-sentence normalized WER below 1.0.
@@ -70,14 +85,19 @@ so that the inverse cannot borrow information from A or B.
 
 #### Acceptance Criteria
 
-1. THE Frozen_H SHALL be computed only from the Calibration_Capture (x = known stimulus aligned to
-   its capture, y = z capture) with SciPy `csd`/`coherence`, Hann window, nperseg for ~1 Hz bins at
-   the measured rate, 50% overlap, linear detrend.
+1. THE Frozen_H SHALL be computed only from the Calibration_Capture (x = known stimulus, y = z
+   capture) with SciPy `csd`, Hann window, nperseg for ~1 Hz bins at the measured rate, 50%
+   overlap, linear detrend.
 2. THE Frozen_H SHALL be saved (H magnitude and phase, and coherence per 1 Hz bin over
    81.25-148.75 Hz) in the Calibration_Capture run directory before any speech reconstruction.
 3. THE system SHALL NOT estimate or update H or coherence from silent1, A1, A2, silent2 or B.
 4. IF the Calibration_Capture is missing, invalid, or from a different surface/placement/volume than
    the speech runs, THEN THE system SHALL refuse to run the Wiener_Reconstruction.
+5. THE repeat rule SHALL be pre-registered: each chirp repeat SHALL be matched-filter aligned to
+   the known stimulus (integer-sample lag, search +-3000 ms) and its lag recorded; THE system SHALL
+   average `Pxy` and `Pxx` across the aligned repeats, then compute `H = Pxy_avg / Pxx_avg` and
+   `Cxy` from those averaged spectra. THE system SHALL NOT average the repeat time series into any
+   speech result.
 
 ### Requirement 3: Speech runs with identical playback
 
@@ -101,14 +121,17 @@ that the speech runs are scored under a pre-registered procedure.
 
 #### Acceptance Criteria
 
-1. THE Wiener_Reconstruction SHALL apply `Xhat(f) = Y(f) conj(H)/(|H|^2 + lambda)` with Frozen_H,
-   only in 81.25-148.75 Hz and only where `Cxy(f) >= 0.5`, then the existing inverse shift and 40x
-   speed-up, and SHALL write one Recon_WAV per candidate recorded in the manifest.
-2. THE lambda rule SHALL be fixed before the run (proposed: silent-run PSD divided by the known
-   stimulus PSD) and SHALL NOT be retuned after transcripts are seen.
-3. THE gate (0.5), the band (81.25-148.75 Hz), the lambda rule and the lag window SHALL be
+1. THE Wiener_Reconstruction SHALL apply `Xhat(f) = Y(f) conj(H)/(|H|^2 + lambda(f))` with Frozen_H
+   to the **z axis only**, in 81.25-148.75 Hz and only where `Cxy(f) >= 0.5`, then the existing
+   inverse shift and 40x speed-up.
+2. THE x, y and pc1 candidates SHALL use the previous (band-limit-and-shift) reconstruction,
+   unchanged, and SHALL be labelled exploratory only.
+3. THE Lambda_Rule SHALL be `lambda(f) = (silent z capture PSD) / (speech Played_WAV PSD being
+   reconstructed)`, dividing by the speech Played_WAV PSD and not the chirp PSD, fixed before the
+   run and NOT retuned after transcripts are seen.
+4. THE gate (0.5), the band (81.25-148.75 Hz), the Lambda_Rule and the lag window SHALL be
    pre-registered in the run manifest before transcription and SHALL NOT be changed afterward.
-4. THE transcription SHALL be VAD-on and SHALL receive only reconstruction output (provenance).
+5. THE transcription SHALL be VAD-on and SHALL receive only reconstruction output (provenance).
 
 ### Requirement 5: Pre-registered verdict on z
 
@@ -121,11 +144,29 @@ reconstruction, decided by a procedure fixed in advance.
    SHALL report "signal observed" or "no signal observed" per those rules.
 2. THE primary axis z and the Signal_Rules SHALL be declared in the run plan before the first
    playback.
-3. Non-primary candidates (x, y, pc1) SHALL be reported as exploratory only.
+3. Non-primary candidates (x, y, pc1), which use the previous reconstruction, SHALL be reported as
+   exploratory only.
 4. THE report SHALL compute own-vs-other normalized WER for A1, A2 and B, and the A1/A2 repeat
    agreement without a threshold.
 
-### Requirement 6: Diagnostics (not gates)
+### Requirement 6: Software-only pre-check before any playback
+
+**User Story:** As the project owner, I want the Wiener chain validated in software before any
+audio is played, so that playback time is not spent on an inverse that fails even on clean data.
+
+#### Acceptance Criteria
+
+1. BEFORE any calibration or speech playback, THE system SHALL run a Software_Precheck: a clean
+   simulated capture passed through this same z-only inverse, the 0.5 coherence gate and the
+   Lambda_Rule SHALL still meet the Signal_Rules on z.
+2. THE Software_Precheck SHALL be saved (inputs, settings and outcome) and labelled simulated.
+3. IF no saved Software_Precheck outcome meeting the Signal_Rules exists for these settings, THEN
+   THE system SHALL refuse all calibration and speech playback.
+4. THE Calibration_Capture SHALL be a prerequisite of the speech runs, NOT a second changed
+   Run_Variable: the speech plan SHALL change only the Wiener_Variable relative to the pinned
+   Previous_Real_Run, SHALL keep the bed/fan surface text, and SHALL NOT move the laptop.
+
+### Requirement 7: Diagnostics (not gates)
 
 **User Story:** As the project owner, I want the alignment and coherence diagnostics recorded, so
 that the result can be read with its timing and stability caveats.
@@ -140,7 +181,7 @@ that the result can be read with its timing and stability caveats.
    and B (it was negative in the post-hoc analysis).
 4. THE diagnostics SHALL NOT change the pre-registered verdict.
 
-### Requirement 7: Honest framing
+### Requirement 8: Honest framing
 
 **User Story:** As a reader, I want the limits stated with the result.
 
