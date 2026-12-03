@@ -100,3 +100,36 @@ verdict "no signal observed", unchanged by this work). Spec: `.kiro/specs/wiener
   against their manifest SHA-256. Whisper received only listed reconstruction WAVs, with no prompt.
   This is one session on one MacBook Air M4 with bed and fan not varied; it is not proof of a general
   method.
+## Confirmatory held-out session, z_mageq_sc primary (2026-12-03, Requirement 10 + Amendment 10A)
+- Order: C/D code-path precheck `runs/loopback/confirmatory_precheck/cd_20261203_191714_164846.json`
+  (simulated, code-path only: unflipped gate passed, negative control empty, flipped case also met the
+  rules); calibration `runs/loopback/20261203_192909_411943_calibration` (created 715 s after the precheck
+  pass); `freeze`; then `confirmatory-run`. Summary: `runs/loopback/20261203_195129_320835_confirmatory_summary`.
+- Pre-registration: `prereg.json` written before the first play at clean commit `6858f50`; it, both
+  H files (`frozen_h.npz` 4e4de086..., `frozen_h_sc.npz` 6e57807c...), the C/D precheck and both Played_WAV
+  hashes verified after the run. Held-out C/D content words share none with each other or with A/B.
+- Calibration (real): five usable repeats (z 18.7-22.2); matched-filter signs split 3-2 (repeats 1 and 3
+  positive), so the pre-registered sign rule moved repeats 1 and 3 by +4 samples. Share of 1 Hz bins with
+  C >= 0.5: 0/67 with Frozen_H, 60/67 with H_sc. H_sc gain: 41/67 bins at the +20 dB cap. Report-only; not
+  used to accept or reject the calibration.
+- **Pre-registered result on z_mageq_sc (real, confirmatory on held-out C/D text): signal observed.**
+  Rules (a)(b)(c) all met; strong-signal tier true. Silent runs played no audio and transcribed empty
+  (0 VAD segments). C1 "The copper lanterns glowed beside Quiet Garden after the evening rain." (own norm
+  WER 0.200, other 1.222); C2 "The lanterns glowed beside quiet gardens after the evening rain." (0.100,
+  1.111); D "Three Silver Kites circled above distant river zones." (0.333, 1.000). C1/C2 repeat
+  agreement 0.182 (no threshold).
+- Exploratory only, never the verdict: z_wiener_sc (mean own WER 0.074), z_mageq_sc_despike (0.107) and
+  z_mageq with the original Frozen_H (0.311) also met the rules; gated Wiener z, z_prev, z_fixedlag, x, y and
+  pc1 were empty on every capture (the 0.5 gate zeroed all bins of Frozen_H).
+- Caveats: one session on one MacBook Air M4, bed and fan not varied; supports but does not prove a general
+  method. The sign rule and the choice of z_mageq_sc as primary were made from already-seen A/B data
+  (disclosed in the prereg); no C/D data existed when they were fixed. Alignment is supervised (matched filter
+  on the known Played_WAV). C2's matched-filter sign was negative while C1 and D were positive; cause
+  UNVERIFIED. Unchanged placement and H stability between calibration and run are UNVERIFIED. Whisper's
+  language model may fill gaps from partial audio; empty silent runs and other-sentence WER >= 1.0 argue
+  against pure guessing but do not rule it out.
+- Prior verdicts unchanged: the pinned controlled 40x run and the 20261203 Wiener z run stay
+  "no signal observed".
+- Code follow-ups after the run (not part of the measured session): the per-capture live log line now shows
+  the primary axis (it printed the gated Wiener z, which was empty, during this run); the A/B precheck tests
+  build their WAVs in a temporary cache.
