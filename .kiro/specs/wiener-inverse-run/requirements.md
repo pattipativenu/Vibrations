@@ -47,14 +47,17 @@ mark UNVERIFIED where not measured; no pass/fail wording for sweep results.
   `Xhat(f) = Y(f) conj(H)/(|H|^2 + lambda(f))` using Frozen_H, only in 81.25-148.75 Hz and only
   where `Cxy(f) >= 0.5`, then the existing inverse shift (-s) and 40x speed-up. x, y and pc1 use the
   previous (band-limit-and-shift) reconstruction and are exploratory only.
-- **Lambda_Rule**: `lambda(f) = (PSD of a silent z capture) / (PSD of the speech Played_WAV being
-  reconstructed)`. It divides by the speech Played_WAV PSD, not the chirp PSD. Pre-registered and
-  not retunable after transcripts.
+- **Lambda_Rule**: `lambda(f) = (silent z noise PSD) / (PSD of the speech Played_WAV being
+  reconstructed)`. The numerator SHALL be a silent segment from the Calibration_Capture when one
+  was recorded. It divides by the speech Played_WAV PSD, not the chirp PSD. Pre-registered and not
+  retunable after transcripts.
+- **Software_Precheck**: a software-only check, run and saved before any calibration or speech
+  playback, that does NOT use Frozen_H. It applies a fixed non-flat synthetic H to a clean
+  simulated z capture of the shifted Played_WAVs, adds saved silent-run noise at a chosen SNR, then
+  inverts with the same Wiener formula, the 0.5 gate and the Lambda_Rule. It passes only if the
+  Signal_Rules are met on z.
 - **Wiener_Variable**: the one new Run_Variable, "reconstruction = coherence-gated Wiener inverse",
   distinguishing this run from the Previous_Real_Run.
-- **Software_Precheck**: a software-only check, run and saved before any calibration or speech
-  playback, that a clean simulated capture passed through this same inverse, 0.5 gate and
-  Lambda_Rule still meets the Signal_Rules on z.
 - **Signal_Rules**: the existing rules on the primary axis z (loopback-pipeline Req 11.5): (a) both
   silent runs give 0 words with VAD on; (b) each sentence's own-sentence normalized WER strictly
   below the other; (c) each own-sentence normalized WER below 1.0.
@@ -132,6 +135,12 @@ that the speech runs are scored under a pre-registered procedure.
 4. THE gate (0.5), the band (81.25-148.75 Hz), the Lambda_Rule and the lag window SHALL be
    pre-registered in the run manifest before transcription and SHALL NOT be changed afterward.
 5. THE transcription SHALL be VAD-on and SHALL receive only reconstruction output (provenance).
+6. BEFORE Wiener_Reconstruction, each speech and silent capture SHALL be matched-filter aligned to
+   its Played_WAV (integer-sample lag, search +-3000 ms), with silent runs using sentence A's
+   Played_WAV as the timing reference only. THE system SHALL record every lag, and that lag SHALL
+   NOT update H or coherence.
+7. THE numerator of the Lambda_Rule SHALL be a silent segment from the Calibration_Capture when one
+   was recorded. THE Lambda_Rule, the 0.5 gate and the band SHALL NOT be retuned after transcripts.
 
 ### Requirement 5: Pre-registered verdict on z
 
@@ -156,12 +165,15 @@ audio is played, so that playback time is not spent on an inverse that fails eve
 
 #### Acceptance Criteria
 
-1. BEFORE any calibration or speech playback, THE system SHALL run a Software_Precheck: a clean
-   simulated capture passed through this same z-only inverse, the 0.5 coherence gate and the
-   Lambda_Rule SHALL still meet the Signal_Rules on z.
-2. THE Software_Precheck SHALL be saved (inputs, settings and outcome) and labelled simulated.
-3. IF no saved Software_Precheck outcome meeting the Signal_Rules exists for these settings, THEN
-   THE system SHALL refuse all calibration and speech playback.
+1. BEFORE any calibration or speech playback, THE system SHALL run a Software_Precheck that does
+   NOT use Frozen_H: it SHALL apply a fixed non-flat synthetic H to a clean simulated z capture of
+   the shifted Played_WAVs, add saved silent-run noise at a chosen SNR, then invert with the same
+   Wiener formula, the 0.5 coherence gate and the Lambda_Rule. It passes only if the Signal_Rules
+   are met on z.
+2. THE Software_Precheck SHALL save its inputs, settings, chosen SNR and outcome, labelled
+   simulated.
+3. IF no saved Software_Precheck pass exists for these settings, THEN THE system SHALL refuse all
+   calibration and speech playback.
 4. THE Calibration_Capture SHALL be a prerequisite of the speech runs, NOT a second changed
    Run_Variable: the speech plan SHALL change only the Wiener_Variable relative to the pinned
    Previous_Real_Run, SHALL keep the bed/fan surface text, and SHALL NOT move the laptop.
