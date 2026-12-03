@@ -176,10 +176,10 @@ volume 100, same sentences, same bed/fan surface text, laptop not moved). The co
     - **Validates: Requirements 4.2, 4.5, 5.1, 5.3, 5.4**
   - [x] 6.5 Run the full suite; commit only if pytest exits 0
 
-- [ ] 7. Final checkpoint: hand over to the user (no playback by any task)
+- [x] 7. Final checkpoint: hand over to the user (no playback by any task) (7.1-7.3 delivered; tests run fake hardware only, and a real `Hardware` raises under pytest)
   - [x] 7.1 Update `docs/PROJECT.md` and `.kiro/steering/structure.md` (module list), record the open decisions and the order of runs
   - [x] 7.2 Run `uv run pytest`; commit only if it exits 0
-- [ ] 8. Exploratory magnitude-only candidate `z_mageq` (Requirement 9, D9; fake hardware only)
+- [x] 8. Exploratory magnitude-only candidate `z_mageq` (Requirement 9, D9; fake hardware only)
   - [x] 8.1 Write the failing tests first (`tests/test_mageq.py`, additions to `tests/test_wiener_run.py` and `tests/test_wiener_freeze.py`)
     - Flat |H| leaves an in-band signal unchanged (1e-2 relative RMS); gain never exceeds +20 dB and is at least 0 dB in band; phase unchanged (117 Hz tone within 1 degree); output zero outside the band
     - Smoothing is the centred 5-bin RMS of |Frozen_H|; reference is its band maximum; a zero bin takes the cap
@@ -193,7 +193,7 @@ volume 100, same sentences, same bed/fan surface text, laptop not moved). The co
     - _Requirements: 9.1-9.6_
   - [x] 8.3 Run the full suite; commit only if pytest exits 0
     - **Property 12**, **Property 13**
-  - [ ] 8.4 Confirm `precheck_ok` is still true and show the planned prereg fields with z_mageq, without calibration or playback
+  - [x] 8.4 Confirm `precheck_ok` is still true and show the planned prereg fields with z_mageq, without calibration or playback (evidence: the precheck-hashed files are unchanged since `5f6e468` and the 13:54 gate file still validates; the Wiener-session prereg.json, written at `e6ef48a`, holds `exploratory.z_mageq` and the matching precheck hash, and wiener-run refuses without a precheck pass)
 - [x] 9. Confirmatory held-out z_mageq session (Requirement 10, D10; fake hardware only)
   - [x] 9.1 Write the failing tests first (`tests/test_confirmatory.py`)
     - Content-word sets for A, B, C, D match the tokenizer; all five pairwise C/D-vs-A/B and C-vs-D intersections are empty; a planted overlap refuses the plan before any capture
