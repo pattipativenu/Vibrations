@@ -260,6 +260,7 @@ Calibration manifest (`kind: "calibration"`): `stimulus` (path, sha256, f0, f1, 
 {
   "primary_axis": "z", "signal_rules": "loopback-pipeline Req 11.5 (a)(b)(c)",
   "gate": 0.5, "band_hz": [81.25, 148.75], "lag_search_s": 3.0,
+  "min_repeat_z": 8, "min_usable_repeats": 3,
   "welch": {"window": "hann", "nperseg": 805, "noverlap": 402, "detrend": "linear"},
   "lambda_rule": "silent calibration segment PSD / Played_WAV PSD; silent runs use sentence A's",
   "inverse": "STFT-domain Wiener on z only; x, y, pc1 previous reconstruction",
@@ -286,12 +287,17 @@ placeholders until a run writes them.
 | Pinned previous-run directory missing, not complete real, or variables inconsistent | `PlanRefused`, no fallback to a glob (Req 3.3) |
 | More than one counted Run_Variable change | `PlanRefused` (loopback-pipeline Req 14.3) |
 | `prereg.json` missing, or gate, band, lambda rule or lag window differs from it at reconstruction | Refuse reconstruction and transcription (Req 4.4) |
-| Chirp repeat lag at the edge of +-3000 ms, or repeat correlation z-score below 5 | Repeat flagged in the manifest and excluded from the average, with the exclusion recorded; fewer than 3 usable repeats refuse the freeze |
+| Chirp repeat lag at the edge of +-3000 ms, or repeat correlation z-score below `MIN_REPEAT_Z` (8) | Repeat flagged in the manifest and excluded from the average, with the exclusion recorded; fewer than 3 usable repeats refuse the freeze |
 | Wrong output device, muted, volume unreadable, no sensor samples, rate out of tolerance | Same aborts as the controlled run; capture stopped, volume restored |
 | Real `Hardware` under pytest | `RealHardwareInTests` (existing guard) |
 
-The z-score floor of 5 and the 3-repeat minimum are proposals; the earlier matched-filter z-scores
-were 10.7-11.0 for speech runs and 3.8-5.8 for nulls.
+**Design edit (MIN_REPEAT_Z 5 -> 8).** The z-score floor is 8, raised from the first proposal of 5 on
+fake data, before any real calibration data existed. Reason: the earlier matched-filter z-scores were
+10.7-11.0 for speech runs and 3.8-5.8 for nulls, so a floor of 5 sat inside the null range. The value 8
+is in `wiener.MIN_REPEAT_Z` (committed in task 2, `401c3fa`, so the precheck's `wiener.py` hash already
+covers it) and is pre-registered in `prereg.json` as `min_repeat_z`. The 3-repeat minimum
+(`MIN_USABLE_REPEATS`) is unchanged and is pre-registered as `min_usable_repeats`. Neither is tuned
+after a real capture.
 
 ## Correctness Properties
 

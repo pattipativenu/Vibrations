@@ -5,6 +5,9 @@ Usage:
       Software-only shifted control. SIMULATED: no playback, no sensor, no microphone.
       Uses `say`, `afconvert` and `whisper-cli` only. Writes runs/loopback/*_sw_*/ and
       runs/loopback/sw_gate/<key>.json, and cache/loopback/.
+  uv run python scripts/loopback.py freeze <calibration_dir>
+      Compute only. Estimates and saves <calibration_dir>/frozen_h.npz and reports lags,
+      coherence per 1 Hz bin and the share of bins with C >= 0.5. Plays nothing.
   uv run python scripts/loopback.py controlled --surface "desk, lid open, on its feet" --i-am-hands-off
       Real controlled run: plays audio for about 8 minutes and is the decision test. Run by the
       user only (requires --i-am-hands-off). Refuses a placeholder surface such as "<text>".
@@ -112,6 +115,10 @@ def cmd_wiener_precheck(args) -> int:
     return 0 if out["passed"] else 3
 
 
+def cmd_freeze(args) -> int:
+    from vibrations import freeze as FZ
+    print("COMPUTE ONLY. No playback, no sensor, no hardware.")
+    return FZ.run_freeze(args.calibration_dir)
 def cmd_swcontrol(args) -> int:
     plan = SW.Plan(wpm=args.wpm)
     print("SIMULATED software-only control. No playback, no sensor, microphone: OFF.")
@@ -132,6 +139,8 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="Loopback pipeline")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("wiener-precheck")
+    p = sub.add_parser("freeze")
+    p.add_argument("calibration_dir")
     p = sub.add_parser("swcontrol")
     p.add_argument("--wpm", type=int, default=170)
     p = sub.add_parser("controlled")
@@ -144,6 +153,8 @@ def main() -> int:
     args = ap.parse_args()
     if args.cmd == "wiener-precheck":
         return cmd_wiener_precheck(args)
+    if args.cmd == "freeze":
+        return cmd_freeze(args)
     if args.cmd == "swcontrol":
         return cmd_swcontrol(args)
     if args.cmd == "controlled":

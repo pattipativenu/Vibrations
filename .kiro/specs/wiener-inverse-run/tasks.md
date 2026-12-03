@@ -50,7 +50,7 @@ volume 100, same sentences, same bed/fan surface text, laptop not moved). The co
     - `estimate_frozen_h` on simulated repeats through a known H with integer delays and jittered start lags recovers `|H|` within 0.5 dB and phase within 5 degrees on bins with `C >= 0.9`; with non-integer delays the phase error is within `pi f / fs`
     - It averages `Pxy`, `Pxx` and `Pyy` across repeats, never time series (test: scrambling repeat order leaves H unchanged; a time-series average would not)
     - It refuses a directory whose manifest is not `kind: calibration`, and any speech or silent capture
-    - Repeats whose lag is at the +-3000 ms edge or whose z-score is below 5 are excluded with the exclusion recorded; fewer than 3 usable repeats refuse the freeze
+    - Repeats whose lag is at the +-3000 ms edge or whose z-score is below `MIN_REPEAT_Z` (8; raised from 5 before any real calibration data, see design.md) are excluded with the exclusion recorded; fewer than 3 usable repeats refuse the freeze
     - Every repeat's lag is recorded; the lag of a speech capture never changes H
     - `frozen_h.npz` saves and reloads with the same sha256
     - Run them and record that they fail
@@ -128,28 +128,29 @@ volume 100, same sentences, same bed/fan surface text, laptop not moved). The co
     - Prints the gating result, the negative control and the sweep; saves everything under `runs/loopback/wiener_precheck/`
     - _Requirements: 6.1, 6.2, 6.3_
   - [x] 5.5 Run the full suite; commit only if pytest exits 0
-  - [ ] 5.6 **Checkpoint 1: run the software precheck, then stop**
+  - [x] 5.6 **Checkpoint 1: run the software precheck, then stop**
     - Run `uv run python scripts/loopback.py wiener-precheck` (`say`, `afconvert`, `whisper-cli` only; no playback, no sensor)
     - Report: the transcripts with VAD on for A, B and silence at +10 dB, own and other WER (raw and normalized) per sentence, the signal-rules outcome on z, the negative-control transcripts and outcome, and the non-gating sweep table at +5, 0 and -5 dB. Label every line "simulated"; the sweep "simulated, SNR chosen"
     - If the gating precheck fails, report that and stop. Do not change the SNR, the synthetic H, the gate, the band or the lambda rule to obtain a pass
     - A code defect found by a failing test may be fixed; the precheck is then rerun as a new saved attempt. Report every attempt, including failed ones
     - **Stop for the user before any calibration work in task 6**
+    - Outcome: first and only attempt `gate_20261203_135435_354455.json` passed at +10 dB (and at +5, 0, -5 dB in the non-gating sweep). Simulated; a code-path check only, not evidence about the real channel. User accepted the checkpoint
 
-- [ ] 5a. Compute-only `freeze` subcommand (after checkpoint 1; no hardware, no playback)
-  - [ ] 5a.1 Write the failing tests first (`tests/test_wiener_freeze.py`), using simulated calibration run dirs only
-    - `freeze <calibration_dir>` reads the dir, runs `estimate_frozen_h`, saves `frozen_h.npz` with its sha256, and prints every repeat's lag, the excluded repeats with reasons, coherence per 1 Hz bin over 81.25-148.75 Hz, and the share of bins with `C >= 0.5`
+- [x] 5a. Compute-only `freeze` subcommand (after checkpoint 1; no hardware, no playback)
+  - [x] 5a.1 Write the failing tests first (`tests/test_wiener_freeze.py`), using simulated calibration run dirs only
+    - `freeze <calibration_dir>` (logic in `src/vibrations/freeze.py`, so the precheck's source hashes stay valid) reads the dir, runs `estimate_frozen_h`, saves `frozen_h.npz` with its sha256, and prints every repeat's lag, the excluded repeats with reasons, coherence per 1 Hz bin over 81.25-148.75 Hz, and the share of bins with `C >= 0.5`
     - No threshold aborts or changes the result; the gate stays 0.5; the command exits 0 after printing and does not start `wiener-run`
     - No `play`, `Capture`, `osascript`, `afplay` or `Hardware` construction (recorders raise)
     - Refuses a directory that is not `kind: calibration`
     - _Requirements: 2.1, 2.2, 2.4, 2.5_
-  - [ ] 5a.2 Implement `freeze` in `scripts/loopback.py` on top of `wiener.estimate_frozen_h` and `save_frozen_h`
+  - [x] 5a.2 Implement `freeze` in `scripts/loopback.py` on top of `wiener.estimate_frozen_h` and `save_frozen_h`
     - _Requirements: 2.1, 2.2, 2.5_
-  - [ ] 5a.3 Run the full suite; commit only if pytest exits 0
+  - [x] 5a.3 Run the full suite; commit only if pytest exits 0
   - [ ] 5a.4 **Checkpoint: stop for the user after the user's calibration run and `freeze`.** The user decides whether to continue to `wiener-run`
 
 - [ ] 6. Speech-run plumbing (only after checkpoint 1 is approved; fake hardware only)
   - [ ] 6.1 Write the failing tests first (`tests/test_wiener_run.py`)
-    - `prereg.json` is written before the first `play`, holds gate, band, lag window, Welch settings, lambda rule, inverse description, the frozen-H, precheck and pinned-run hashes, the git commit and dirty flag; it is re-verified before every reconstruction; changing the gate, band, lambda rule or lag window afterward makes reconstruction refuse
+    - `prereg.json` is written before the first `play`, holds gate, band, lag window, `min_repeat_z` (8), `min_usable_repeats` (3), Welch settings, lambda rule, inverse description, the frozen-H, precheck and pinned-run hashes, the git commit and dirty flag; it is re-verified before every reconstruction; changing the gate, band, lambda rule or lag window afterward makes reconstruction refuse
     - No `play` unless the precheck pass, the frozen H, a calibration with matching surface, volume and peak, the pre-registration and the one-variable check all hold
     - The one-variable plan changes only `reconstruction` against the pinned run, and the disclosure is in every manifest
     - Every speech and silent capture is matched-filter aligned to its Played_WAV (silent runs use sentence A's), every lag recorded, and the manifest states `alignment: "supervised (matched filter on the known Played_WAV; would not exist for an unknown source)"`
