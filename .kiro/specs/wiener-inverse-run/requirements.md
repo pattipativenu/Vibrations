@@ -48,8 +48,8 @@ mark UNVERIFIED where not measured; no pass/fail wording for sweep results.
   where `Cxy(f) >= 0.5`, then the existing inverse shift (-s) and 40x speed-up. x, y and pc1 use the
   previous (band-limit-and-shift) reconstruction and are exploratory only.
 - **Lambda_Rule**: `lambda(f) = (silent z noise PSD) / (PSD of the speech Played_WAV being
-  reconstructed)`. The numerator SHALL be a silent segment from the Calibration_Capture when one
-  was recorded. It divides by the speech Played_WAV PSD, not the chirp PSD. Pre-registered and not
+  reconstructed)`. The numerator SHALL be the silent segment (at least 20 s, no playback) of the
+  Calibration_Capture; silent speech runs SHALL NOT supply it. It divides by the speech Played_WAV PSD, not the chirp PSD. Pre-registered and not
   retunable after transcripts.
 - **Software_Precheck**: a software-only check, run and saved before any calibration or speech
   playback, that does NOT use Frozen_H. It applies a fixed non-flat synthetic H to a clean
@@ -80,6 +80,8 @@ calibration capture, so that the inverse is not trained on the speech it reconst
    SHALL restore the output volume on every exit path.
 4. THE Calibration_Capture SHALL record its surface text (bed, soft surface, fan running) and
    placement in its manifest, matching the speech runs.
+5. THE Calibration_Capture SHALL include a silent segment of at least 20 s with no playback,
+   recorded before the first chirp repeat, at the same placement and surface.
 
 ### Requirement 2: Frozen transfer function
 
@@ -113,7 +115,9 @@ the only difference is the reconstruction.
    the same two sentences, and the same surface text as the Previous_Real_Run.
 2. THE system SHALL NOT move the laptop to a desk or change the surface for this run.
 3. THE one-variable check SHALL confirm that the only counted change from the Previous_Real_Run is
-   the Wiener_Variable, and SHALL refuse the plan otherwise (loopback-pipeline Req 14.3).
+   the Wiener_Variable, and SHALL refuse the plan otherwise (loopback-pipeline Req 14.3). THE
+   one-variable statement SHALL disclose that a Calibration_Capture was taken before the speech
+   runs, and that the surface was unchanged but never logged for the Previous_Real_Run.
 4. THE playback preconditions, volume restore, capture validity checks and provenance SHALL behave
    as in the controlled run.
 
@@ -139,8 +143,10 @@ that the speech runs are scored under a pre-registered procedure.
    its Played_WAV (integer-sample lag, search +-3000 ms), with silent runs using sentence A's
    Played_WAV as the timing reference only. THE system SHALL record every lag, and that lag SHALL
    NOT update H or coherence.
-7. THE numerator of the Lambda_Rule SHALL be a silent segment from the Calibration_Capture when one
-   was recorded. THE Lambda_Rule, the 0.5 gate and the band SHALL NOT be retuned after transcripts.
+7. THE numerator of the Lambda_Rule SHALL be the silent segment of the Calibration_Capture
+   (Requirement 1.5). IF that segment is missing, THEN THE system SHALL refuse the
+   Wiener_Reconstruction. Silent speech runs SHALL NOT supply the lambda numerator. THE
+   Lambda_Rule, the 0.5 gate and the band SHALL NOT be retuned after transcripts.
 
 ### Requirement 5: Pre-registered verdict on z
 
@@ -177,6 +183,11 @@ audio is played, so that playback time is not spent on an inverse that fails eve
 4. THE Calibration_Capture SHALL be a prerequisite of the speech runs, NOT a second changed
    Run_Variable: the speech plan SHALL change only the Wiener_Variable relative to the pinned
    Previous_Real_Run, SHALL keep the bed/fan surface text, and SHALL NOT move the laptop.
+5. THE synthetic H, the chosen SNR and the noise source SHALL be written to the saved precheck file
+   before the Software_Precheck runs, and SHALL NOT be changed after its outcome is seen.
+6. THE Software_Precheck SHALL include a negative control: pure noise passed through the same
+   inverse, gate and Lambda_Rule SHALL NOT meet the Signal_Rules on z.
+7. IF the negative control meets the Signal_Rules, THEN THE Software_Precheck SHALL count as failed.
 
 ### Requirement 7: Diagnostics (not gates)
 
@@ -208,6 +219,9 @@ that the result can be read with its timing and stability caveats.
    NOT use pass/fail wording for any tone-sweep or calibration quantity.
 4. THE result of this run SHALL NOT retroactively change the controlled 40x verdict ("no signal
    observed"); it stands as its own run.
+5. THE report SHALL state, with the one-variable statement, that a Calibration_Capture was taken
+   before the speech runs, and that the surface was unchanged but never logged for the
+   Previous_Real_Run.
 
 ## Out of scope (to confirm)
 
