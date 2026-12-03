@@ -9,6 +9,7 @@ BLOCKED = [
     "uv run python scripts/loopback.py calibrate --out runs/x",
     "uv run python scripts/loopback.py wiener-run",
     "uv run python scripts/loopback.py wiener-run --i-am-hands-off",
+    "uv run python scripts/loopback.py confirmatory-run --i-am-hands-off",
     "uv run python scripts/loopback.py --verbose calibrate",
     "python3 scripts/loopback.py calibrate",
     "python scripts/loopback.py wiener-run --foo bar",
