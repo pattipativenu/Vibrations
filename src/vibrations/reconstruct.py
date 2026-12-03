@@ -98,7 +98,7 @@ def write_recon(run_dir: str, stem: str, cands: dict, params: ReconParams) -> di
     os.makedirs(recon_dir(run_dir), exist_ok=True)
     listed = dict(read_manifest(run_dir).get("recon", {}))
     paths = {}
-    for name in CANDIDATES:
+    for name in cands:                       # accepts extra candidates (e.g. z_fixedlag, z_prev)
         rel = os.path.join("recon", f"{stem}_{name}.wav")
         path = os.path.join(run_dir, rel)
         sf.write(path, np.asarray(cands[name], dtype=np.float32), OUT_SR, subtype="FLOAT")

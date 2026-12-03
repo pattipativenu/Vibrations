@@ -66,8 +66,8 @@ volume 100, same sentences, same bed/fan surface text, laptop not moved). The co
     - **Validates: Requirements 2.1, 2.3, 4.6**
   - [x] 2.4 Run the full suite; commit only if pytest exits 0
 
-- [ ] 3. Lambda, the inverse, and the candidates (`wiener.py`, `reconstruct.py`)
-  - [ ] 3.1 Write the failing tests first (`tests/test_wiener_inverse.py`)
+- [x] 3. Lambda, the inverse, and the candidates (`wiener.py`, `reconstruct.py`)
+  - [x] 3.1 Write the failing tests first (`tests/test_wiener_inverse.py`)
     - `lambda_of`: numerator is the calibration silent-segment PSD, denominator the speech Played_WAV PSD as stored (peak 0.9, not renormalized); a silent segment under 20 s, a missing segment, or a numerator taken from a speech or silent run raises; silent runs use sentence A's PSD for the denominator
     - `wiener_z`: noiseless `y = H x` with lambda near 0 and the gate open returns `x` in the band within 1e-2 relative RMS; every bin with `C < 0.5` contributes exactly zero; output is zero outside 81.25-148.75 Hz
     - `reconstruct_wiener` returns `x`, `y`, `pc1` (previous reconstruction, unchanged), `z` (Wiener, matched-filter lag), `z_fixedlag` (Wiener, saved `play_start` marker plus the median calibration lag) and `z_prev`; peak at most 0.9; the inverse shift and 40x speed-up are the existing ones
@@ -75,16 +75,16 @@ volume 100, same sentences, same bed/fan surface text, laptop not moved). The co
     - `write_recon` accepts extra candidate keys and lists each file with its SHA-256 in the manifest; existing `test_reconstruct.py` still passes
     - Run them and record that they fail
     - _Requirements: 1.5, 4.1, 4.2, 4.3, 4.4, 4.7_
-  - [ ] 3.2 Implement `lambda_of`, `wiener_z` (STFT domain on the H grid), `fixed_lag_samples`, `reconstruct_wiener`; change `write_recon` to iterate `cands`
+  - [x] 3.2 Implement `lambda_of`, `wiener_z` (STFT domain on the H grid), `fixed_lag_samples`, `reconstruct_wiener`; change `write_recon` to iterate `cands`
     - _Requirements: 4.1, 4.2, 4.3, 4.7_
-  - [ ] 3.3 Property tests (hypothesis, seeded)
+  - [x] 3.3 Property tests (hypothesis, seeded)
     - **Property 2: Noiseless inverse recovers the input**
     - **Validates: Requirements 4.1**
     - **Property 3: The gate zeroes low-coherence bins**
     - **Validates: Requirements 4.1, 4.4**
     - **Property 5: Lambda numerator provenance**
     - **Validates: Requirements 1.5, 4.7**
-  - [ ] 3.4 Run the full suite; commit only if pytest exits 0
+  - [x] 3.4 Run the full suite; commit only if pytest exits 0
 
 - [ ] 4. Calibration capture (`src/vibrations/calibration.py`, new; fake hardware only)
   - [ ] 4.1 Write the failing tests first (`tests/test_calibration.py`)

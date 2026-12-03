@@ -190,6 +190,98 @@ def estimate_frozen_h(cal_dir: str, repeat_order: list | None = None) -> FrozenH
     return FrozenH(f_grid, H, C, Pnn, lags, excluded, cal_dir)
 
 
+CALIBRATION_SILENT = "calibration_silent"
+
+
+def lambda_of(Pnn: np.ndarray, Pxx_speech: np.ndarray,
+              numerator_source: str = CALIBRATION_SILENT) -> np.ndarray:
+    """lambda(f) = Pnn / Pxx_speech. The numerator must be the calibration silent segment.
+
+    A speech or silent speech run as the numerator source is refused (Req 4.7).
+    """
+    if numerator_source != CALIBRATION_SILENT:
+        raise ValueError(f"lambda numerator must be the calibration silent segment, got "
+                         f"{numerator_source!r}; silent speech runs never supply it")
+    return np.asarray(Pnn, dtype=float) / np.maximum(np.asarray(Pxx_speech, dtype=float), 1e-30)
+
+
+def _stft(x, fs):
+    return signal.stft(x, fs, window=WINDOW, nperseg=NPERSEG, noverlap=NOVERLAP,
+                       boundary="zeros", padded=True)
+
+
+def _istft(Z, fs):
+    _, x = signal.istft(Z, fs, window=WINDOW, nperseg=NPERSEG, noverlap=NOVERLAP,
+                        boundary=True)
+    return x
+
+
+def apply_frozen_H(x: np.ndarray, fs: float, fh: FrozenH) -> np.ndarray:
+    """y = H x, H interpolated onto the signal's rFFT grid (test helper and precheck use)."""
+    x = _bandpass(np.asarray(x, dtype=float), fs)
+    X = np.fft.rfft(x)
+    f = np.fft.rfftfreq(len(x), 1 / fs)
+    Hr = np.interp(f, fh.f, fh.H.real) + 1j * np.interp(f, fh.f, fh.H.imag)
+    return np.fft.irfft(X * Hr, n=len(x))
+
+
+def wiener_z(y: np.ndarray, fs: float, fh: FrozenH, lam: np.ndarray,
+             gate: float = GATE) -> np.ndarray:
+    """Coherence-gated Wiener inverse on z, in BAND only, on H's 1 Hz grid via STFT."""
+    y = _bandpass(np.asarray(y, dtype=float), fs)
+    f, _, Z = _stft(y, fs)
+    H = np.interp(f, fh.f, fh.H.real) + 1j * np.interp(f, fh.f, fh.H.imag)
+    C = np.interp(f, fh.f, fh.C)
+    lamf = np.interp(f, fh.f, lam)
+    keep = (f >= BAND[0]) & (f <= BAND[1]) & (C >= gate)
+    G = np.where(keep, np.conj(H) / (np.abs(H) ** 2 + lamf), 0.0)
+    Xhat = Z * G[:, None]
+    return _istft(Xhat, fs)
+
+
+def fixed_lag_samples(fh: FrozenH, marks: dict) -> int:
+    """play_start marker plus the median calibration repeat lag; uses no speech information."""
+    med = int(np.median([lg.samples for lg in fh.lags])) if fh.lags else 0
+    return int(marks.get("play_start", 0)) + med
+
+
+def reconstruct_wiener(t: np.ndarray, xyz: np.ndarray, played_ref: np.ndarray, fh: FrozenH,
+                       p, marks: dict) -> tuple[dict, list, float]:
+    """z and z_fixedlag by the Wiener inverse; x, y, pc1, z_prev by the previous reconstruction.
+
+    `played_ref` is the Played_WAV for this capture (sentence A's for silent runs) at OUT_SR.
+    Returns (candidates, [matched Lag], sensor fs). z uses the matched-filter lag; z_fixedlag uses
+    the saved marker plus the median calibration lag (exploratory only).
+    """
+    from vibrations import reconstruct as R
+    t = np.asarray(t, dtype=float)
+    xyz = np.asarray(xyz, dtype=float)
+    fs = _measured_fs(t)
+    prev, _ = R.reconstruct(t, xyz, p)        # x, y, z (prev), pc1
+    x_sensor = to_sensor_grid(played_ref, t, t[0])
+    lg = match_lag(xyz[:, 2], x_sensor, fs)
+    f_pxx, Pxx = _welch(x_sensor, fs)
+    lam = lambda_of(np.interp(f_pxx, fh.f, fh.Pnn_silent), Pxx)
+    cands = {"x": prev["x"], "y": prev["y"], "pc1": prev["pc1"], "z_prev": prev["z"]}
+
+    def wiener_candidate(lag):
+        z0 = max(0, lag)
+        zc = xyz[z0:, 2]
+        xhat = wiener_z(zc, fs, fh, np.interp(fh.f, f_pxx, lam))
+        rp = R.ReconParams(s_hz=p.s_hz, f_lo=p.f_lo, f_hi=p.f_hi, sweep_bandlimit=False,
+                           speech_lo_hz=p.speech_lo_hz, speech_hi_hz=p.speech_hi_hz,
+                           factor=p.factor)
+        n = min(len(xhat), len(t) - z0)
+        tt = t[z0:z0 + n]
+        xh = xhat[:n]
+        out, _ = R.reconstruct(tt, np.column_stack([np.zeros(n), np.zeros(n), xh]), rp)
+        return out["z"]
+
+    cands["z"] = wiener_candidate(lg.samples)
+    cands["z_fixedlag"] = wiener_candidate(fixed_lag_samples(fh, marks) - int(marks.get("play_start", 0)))
+    return cands, [lg], fs
+
+
 def save_frozen_h(fh: FrozenH, path: str) -> str:
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     np.savez(path, f=fh.f, H=fh.H, C=fh.C, Pnn_silent=fh.Pnn_silent,
