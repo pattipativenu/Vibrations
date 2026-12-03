@@ -322,6 +322,82 @@ transcripts already seen.
     z_mageq outcome unchanged. IF the primary result is no signal observed, THEN the plan SHALL be to
     stop and report no signal observed, not to start or propose another session.
 
+### Amendment 10A to Requirement 10: sign-consistent primary z_mageq_sc
+
+Criteria 10.1, 10.6, 10.7, 10.8, 10.9, 10.10 and 10.12 are replaced as below; criteria 10.2-10.5,
+10.11 and 10.13 are unchanged; criteria 10.14-10.17 are added.
+
+1. (replaces 10.1) THE Confirmatory_Session SHALL use `z_mageq_sc` as its only primary axis.
+   `z_mageq_sc` is z_mageq (D9 gain definition unchanged: centred 5-bin RMS smoothing of |H|,
+   maximum-in-band reference, 0 to +20 dB, no coherence gate, no lambda, phase unchanged, supervised
+   matched-filter lag, the existing -73.75 Hz inverse shift and 40x speed-up) computed from the
+   sign-consistent transfer function H_sc of Criterion 10.14 instead of Frozen_H. No setting SHALL be
+   tuned after calibration, freeze output or transcripts are seen.
+6. (replaces 10.6) THE system SHALL run and save a separate simulated code-path precheck for C/D
+   before the fresh calibration or any speech playback, using the fixed synthetic H, the saved
+   silent-run noise source, the +10 dB gating SNR, the band and a pure-noise negative control, on two
+   simulated calibrations: one with all repeats consistent (the unflipped case) and one with one
+   repeat polarity-inverted (the flipped case). THE unflipped case SHALL be the hard gate: the
+   precheck passes only if the C/D rules of Criterion 10.9 hold on simulated z_mageq_sc in the
+   unflipped case and the negative control does not meet them. THE flipped case SHALL always run and
+   its rules, transcripts and C >= 0.5 shares for Frozen_H and H_sc SHALL be saved and reported. IF the
+   flipped case does not meet the rules, THEN the system SHALL report its numbers and the user's plan
+   SHALL stop before calibration; nothing SHALL be tuned to make it pass. The precheck SHALL be
+   labelled "simulated, z_mageq_sc code-path only; not evidence about the real channel" and SHALL
+   record the SHA-256 of wiener.py, wiener_precheck.py, reconstruct.py, mageq.py, signcons.py and
+   confirmatory.py. The existing A/B Wiener precheck attempt SHALL NOT be overwritten, relabelled or
+   reused.
+7. (replaces 10.7) THE system SHALL refuse the speech run before playback if the fresh calibration is
+   incomplete, has fewer than three usable repeats, differs in recorded surface, volume or peak,
+   already contains a prereg.json, was created before the saved C/D precheck pass, lacks frozen_h.npz
+   or frozen_h_sc.npz, lacks an immutable preregistration, lacks a valid saved C/D code-path precheck,
+   or fails the content-word-overlap check. Calibration coherence, repeat signs and gain ranges SHALL
+   be reported but SHALL NOT select, reject, replace or tune a calibration.
+8. (replaces 10.8) THE preregistration SHALL be written before the first speech playback and SHALL
+   record everything listed in the original 10.8, plus the SHA-256 of frozen_h_sc.npz, the
+   sign-consistency settings of Criterion 10.14, the despike settings of Criterion 10.15, the primary
+   axis `z_mageq_sc`, and the disclosure of Criterion 10.16. It SHALL be re-verified before every
+   reconstruction, which SHALL refuse on any change to these values, to either H file or to the code
+   constants.
+9. (replaces 10.9) Rules (a)(b)(c) as written in the original 10.9, applied to VAD-on z_mageq_sc only.
+10. (replaces 10.10) The strong-signal tier as written in the original 10.10, computed on z_mageq_sc
+    only.
+12. (replaces 10.12) C1/C2 repeat agreement SHALL be reported without a threshold. These candidates
+    SHALL be reported beside the verdict, each labelled exploratory, and SHALL NOT alter it: `z_mageq`
+    (original |Frozen_H|), `z_mageq_sc_despike` (Criterion 10.15), `z_wiener_sc` (Wiener z with H_sc),
+    and the existing Wiener z, z_prev, z_fixedlag, x, y and pc1. Calibration coherence, chirp-repeat
+    signs, lags and gain ranges are diagnostic only.
+14. (new) THE sign-consistent transfer function H_sc SHALL be computed from the same calibration, the
+    same usable repeats (same MIN_REPEAT_Z and window-edge exclusion as Frozen_H) and the same
+    Welch/CSD settings as Frozen_H, differing only in each repeat's alignment lag:
+    - each usable repeat's absolute-peak lag and its correlation sign are found as now;
+    - the majority sign is the more common sign among those peaks; on a tie, it is the sign of the
+      repeat with the largest |corr|;
+    - for each usable repeat, the chosen lag is the lag with the largest |corr| among lags within
+      +-5 samples of its absolute-peak lag whose sign equals the majority sign (for a repeat already in
+      the majority sign this is its absolute-peak lag);
+    - if no lag within +-5 samples has the majority sign, or the chosen lag would reach the +-3000 ms
+      window edge, the absolute-peak lag is kept and the repeat is flagged;
+    - if all signs already agree, H_sc SHALL equal Frozen_H (no-op).
+    `freeze` SHALL save H_sc as frozen_h_sc.npz next to frozen_h.npz, SHALL never overwrite either
+    file, and SHALL report per repeat the absolute-peak lag and sign, the chosen lag and sign, whether
+    it changed or was flagged, and the share of 1 Hz bins with C >= 0.5 for both H. This report SHALL
+    NOT select or reject a calibration.
+15. (new) `z_mageq_sc_despike` SHALL band-pass the analysis-window z (81.25-148.75 Hz), clip it to
+    median +- 5 x 1.4826 x MAD of that same band-passed window, and use the clipped band-passed z
+    as the z input of the z_mageq_sc reconstruction in place of the raw z. It is exploratory only.
+16. (new) THE report and the preregistration SHALL state: "The sign-consistent rule (z_mageq_sc) was
+    chosen from diagnostics of already-seen data. On the 20261203 calibration, repeat 5 had a positive
+    matched-filter sign while repeats 1-4 were negative; the rule moves repeat 5 from +209 to +213
+    samples, and the share of 1 Hz bins with C >= 0.5 is 14/67 with Frozen_H, 60/67 with H_sc
+    (recomputed read-only from the saved calibration). The z_mageq_sc transcripts on the saved
+    20261203 A/B captures were also seen before adoption (WER as reported by a separate read-only
+    audit, not reproduced here: A1 0.625, A2 0.25, B 0.0) and informed the choice to make z_mageq_sc
+    the primary. It was not chosen from any C/D transcript; no C/D data existed when it was fixed."
+17. (new) IF the primary result on z_mageq_sc is no signal observed, THEN the plan SHALL be to stop and
+    report no signal observed (unchanged from 10.13), regardless of any exploratory candidate's
+    result.
+
 ## Out of scope (to confirm)
 
 - Moving the laptop to a rigid desk: a separate future run, one variable at a time.

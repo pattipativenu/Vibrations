@@ -191,6 +191,77 @@ changes the verdict; editing any C/D prereg field refuses reconstruction.
 
 **Validates: Requirements 10.1, 10.2, 10.4, 10.8, 10.9, 10.10**
 
+## D10A (approved): sign-consistent primary z_mageq_sc (Amendment 10A)
+
+New module `src/vibrations/signcons.py`. It imports wiener's helpers (`to_sensor_grid`, `_bandpass`,
+`_welch`, `_csd`, `_measured_fs`, `match_lag`, `MIN_REPEAT_Z`, `LAG_SEARCH_S`, the Welch constants)
+and mageq's `reconstruct_mageq`; it edits neither file.
+
+    SIGNCONS = {"window_samples": 5,
+                "majority": "more common sign of the usable repeats' absolute-peak correlations",
+                "tie": "sign of the usable repeat with the largest |corr|",
+                "selection": "largest |corr| among lags within +-5 samples whose sign equals the
+                              majority sign",
+                "fallback": "keep the absolute-peak lag and flag the repeat",
+                "no_op": "H_sc equals Frozen_H when all signs agree"}
+    DESPIKE = {"k": 5.0, "scale": 1.4826, "centre": "median", "spread": "MAD",
+               "signal": "band-passed z (81.25-148.75 Hz) over the analysis window",
+               "use": "the clipped band-passed z replaces z as the reconstruction input",
+               "applies_to": "z_mageq_sc_despike only"}
+
+- `corr_at_lags(z, x, rate, lags)`: the same signed, locally normalized correlation `match_lag` uses,
+  at given lags; a test checks it equals `match_lag`'s `corr_signed` at the peak.
+- `choose_lags(peaks, curves)`: the rule of 10.14 on per-repeat correlation values, returning chosen
+  lags, signs, changed/flagged flags and the majority sign.
+- `estimate_frozen_h_sc(cal_dir)`: the same steps as `wiener.estimate_frozen_h` (usable set, overlap
+  trimming, averaging Pxy, Pxx and Pyy across repeats, never time series) at the chosen lags. Returns
+  (FrozenH, report). With no changed repeat its H, C and Pnn equal Frozen_H's.
+- `despike(zb)`: clip to median +- 5 x 1.4826 x MAD. In `z_mageq_sc_despike` the clipped band-passed
+  z replaces the raw z column as the input to the same `reconstruct_mageq` call with H_sc, so it
+  changes the reconstruction input, not only a bound. A test checks that the despiked candidate
+  equals `reconstruct_mageq` applied to the clipped band-passed z.
+- `sc_candidates(t, xyz, ref, fh, fh_sc, p, marks)`: the existing Wiener set (x, y, pc1, z, z_prev,
+  z_fixedlag) and `z_mageq` from Frozen_H, plus `z_mageq_sc`, `z_mageq_sc_despike` and `z_wiener_sc`
+  (the Wiener `z` from `reconstruct_wiener` with H_sc). All are cut at the same matched-filter lag.
+
+What the rule can fix (arithmetic; UNVERIFIED on real data): the chirp matched-filter peak is about
+sinc(74 Hz tau) cos(2 pi 115 Hz tau), with opposite-sign lobes about +-4.35 ms from the main lobe at
+about 84% of its height. A wrong-lobe pick is fixed exactly. A true polarity inversion is corrected
+exactly near 115 Hz, with residual phase error up to about +-0.3 pi at the band edges, so coherence
+recovers mostly but not fully. A full-cycle (8.7 ms) disagreement between repeats is not detected.
+In a calibration whose signs already agree, z_mageq_sc equals z_mageq. On the saved 20261203
+calibration (read-only recomputation), repeat 5 moves from +209 to +213 samples (corr +0.569 to
+-0.531) and the share of bins with C >= 0.5 goes from 14/67 with Frozen_H to 60/67 with H_sc.
+
+`freeze` computes both H in memory, refuses if either file already exists, then writes frozen_h.npz
+and frozen_h_sc.npz. It prints the sign-consistency report and the share of bins with C >= 0.5 for
+both, never rewrites an existing file, and makes no continue/abort decision.
+
+The C/D precheck builds two simulated calibrations: the existing one (unflipped) and the same one
+with repeat 5's z polarity-inverted about its segment mean (flipped), made by post-processing the
+saved simulated sensor.csv so wiener_precheck.py is untouched. The unflipped case is the hard gate
+(signal on z_mageq_sc, negative control not meeting the rules). The flipped case always runs; its
+rules, transcripts and both C >= 0.5 shares are saved and printed. It does not enter `cd_precheck_ok`.
+If it fails, the precheck command prints a STOP line, exits non-zero (4), and the user's plan stops
+before calibration; nothing is tuned.
+
+Prereg additions: `primary_axis: "z_mageq_sc"`, `signcons: SIGNCONS`, `despike: DESPIKE`,
+`frozen_h_sc_sha256`, the 10.16 disclosure, and a RunVariables reconstruction value of
+"magnitude-only equalization, sign-consistent |H| (z_mageq_sc) primary". Against the 20261203 Wiener
+session the formal one-variable change stays `reconstruction` only; the D10 held-out-text and
+fresh-calibration disclosure is unchanged.
+
+Run order (enforced by the freshness rule and the precheck source hashes): commit all 10A code; run
+the C/D precheck; then calibrate (created after the precheck pass); then freeze; then
+confirmatory-run. Any later edit to a hashed file invalidates the precheck.
+
+### Property 15: sign consistency
+With all signs agreeing, H_sc equals Frozen_H. A polarity-inverted or wrong-lobe repeat is realigned
+to the majority sign within +-5 samples. frozen_h.npz is never modified. Any change to SIGNCONS,
+DESPIKE, either H hash or the primary axis refuses reconstruction.
+
+**Validates: Amendment 10A criteria 10.1, 10.6, 10.8, 10.14, 10.15**
+
 ## Architecture
 
 ```mermaid
