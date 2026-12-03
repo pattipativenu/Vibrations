@@ -101,8 +101,8 @@ volume 100, same sentences, same bed/fan surface text, laptop not moved). The co
     - **Validates: Requirements 1.3, 2.4, 6.3**
   - [x] 4.4 Run the full suite; commit only if pytest exits 0
 
-- [ ] 5. Software precheck (`src/vibrations/wiener_precheck.py`, new; software only)
-  - [ ] 5.1 Write the failing tests first (`tests/test_wiener_precheck.py`)
+- [x] 5. Software precheck (`src/vibrations/wiener_precheck.py`, new; software only)
+  - [x] 5.1 Write the failing tests first (`tests/test_wiener_precheck.py`)
     - The params file (synthetic H spec, SNR, noise file paths, wrap offsets, seeds) is written and its sha256 recorded before any simulated input is built (ordering checked with a spy)
     - Any later edit of the params makes `precheck_ok` false; an SNR other than the +10 dB constant makes it false; an outcome that is not a pass makes it false
     - The negative control (pure noise through the same inverse, gate and lambda) meeting the signal rules makes the precheck fail
@@ -114,20 +114,20 @@ volume 100, same sentences, same bed/fan surface text, laptop not moved). The co
     - Each attempt is saved as a new file; earlier attempts are kept and never overwritten (test: two runs leave two files with distinct names and the first file unchanged)
     - Run them and record that they fail
     - _Requirements: 6.1, 6.2, 6.3, 6.5, 6.6, 6.7, 6.8_
-  - [ ] 5.2 Implement `synthetic_h`, the noise stream, `run_precheck`, `precheck_ok`
+  - [x] 5.2 Implement `synthetic_h`, the noise stream, `run_precheck`, `precheck_ok`
     - Fixed non-flat synthetic H: +6 dB bump at 100 Hz, -9 dB dip at 125 Hz, -3 dB tilt across the band, delay 12 ms and a fixed second-order all-pass (chosen values, saved first)
     - Gating SNR +10 dB; non-gating sweep +5, 0, -5 dB
     - Record the source sha256 of `wiener.py`, `wiener_precheck.py`, `reconstruct.py`; save every attempt under a new name, never overwrite
     - _Requirements: 6.1, 6.2, 6.5, 6.6, 6.7, 6.8_
-  - [ ] 5.3 Property tests
+  - [x] 5.3 Property tests
     - **Property 6: Precheck integrity**
     - **Validates: Requirements 6.1, 6.2, 6.3, 6.5, 6.6, 6.7, 6.8**
     - **Property 11: The non-gating sweep cannot move the gate**
     - **Validates: Requirements 6.2, 6.3**
-  - [ ] 5.4 Add the `wiener-precheck` subcommand to `scripts/loopback.py` (software only)
+  - [x] 5.4 Add the `wiener-precheck` subcommand to `scripts/loopback.py` (software only)
     - Prints the gating result, the negative control and the sweep; saves everything under `runs/loopback/wiener_precheck/`
     - _Requirements: 6.1, 6.2, 6.3_
-  - [ ] 5.5 Run the full suite; commit only if pytest exits 0
+  - [x] 5.5 Run the full suite; commit only if pytest exits 0
   - [ ] 5.6 **Checkpoint 1: run the software precheck, then stop**
     - Run `uv run python scripts/loopback.py wiener-precheck` (`say`, `afconvert`, `whisper-cli` only; no playback, no sensor)
     - Report: the transcripts with VAD on for A, B and silence at +10 dB, own and other WER (raw and normalized) per sentence, the signal-rules outcome on z, the negative-control transcripts and outcome, and the non-gating sweep table at +5, 0 and -5 dB. Label every line "simulated"; the sweep "simulated, SNR chosen"

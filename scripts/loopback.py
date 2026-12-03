@@ -99,6 +99,19 @@ def _print_dry_run(plan) -> int:
     return 0
 
 
+def cmd_wiener_precheck(args) -> int:
+    from vibrations import wiener_precheck as WP
+    print("SIMULATED software precheck. No playback, no sensor, microphone: OFF.")
+    out = WP.run_precheck()
+    print(f"\ngating SNR {out['snr_db']:+g} dB: {'PASS' if out['passed'] else 'FAIL'}")
+    print(f"rules {out['rules']}; not met {out['not_met']}; "
+          f"negative control met rules={out['negative_control_met_rules']}")
+    print(f"label: {out['label']}")
+    print(f"sweep (non-gating): {out.get('sweep')}")
+    print(f"saved: {out['gate_file']}")
+    return 0 if out["passed"] else 3
+
+
 def cmd_swcontrol(args) -> int:
     plan = SW.Plan(wpm=args.wpm)
     print("SIMULATED software-only control. No playback, no sensor, microphone: OFF.")
@@ -118,6 +131,7 @@ def cmd_swcontrol(args) -> int:
 def main() -> int:
     ap = argparse.ArgumentParser(description="Loopback pipeline")
     sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("wiener-precheck")
     p = sub.add_parser("swcontrol")
     p.add_argument("--wpm", type=int, default=170)
     p = sub.add_parser("controlled")
@@ -128,6 +142,8 @@ def main() -> int:
     p.add_argument("--dry-run", action="store_true",
                    help="print the plan and play nothing (no volume change, no Hardware)")
     args = ap.parse_args()
+    if args.cmd == "wiener-precheck":
+        return cmd_wiener_precheck(args)
     if args.cmd == "swcontrol":
         return cmd_swcontrol(args)
     if args.cmd == "controlled":
