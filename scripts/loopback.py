@@ -11,8 +11,41 @@ Usage:
 import argparse
 import sys
 
+from vibrations import controlled as C
+from vibrations import runs as RN
 from vibrations import source as S
 from vibrations import swcontrol as SW
+from vibrations import tone_response as tr
+
+
+def cmd_controlled(args) -> int:
+    try:
+        plan = C.build_plan(args.surface, SW.Plan(wpm=args.wpm))
+    except RN.PlanRefused as e:
+        print(f"plan refused: {e}", file=sys.stderr)
+        return 2
+    print(f"previous real run: {plan.previous_run}")
+    print(f"change vs previous: {plan.change['one_variable_caveat']}")
+    for n in plan.previous_notes:
+        print(f"  note: {n}")
+    try:
+        out = C.run_controlled(plan)
+    except C.GateClosed as e:
+        print(f"REFUSED (software-control gate): {e}. Run `swcontrol` first.", file=sys.stderr)
+        return 3
+    except (tr.PreconditionError, tr.SensorMissing, tr.SensorDataError, RN.PlanRefused) as e:
+        print(f"aborted before/with no result: {type(e).__name__}: {e}", file=sys.stderr)
+        return 4
+    print(f"\nresult on {out['primary_axis']}: {out['result']}")
+    if out["result"] not in ("not evaluated",):
+        print(f"rules {out['rules']}; not met {out['not_met']}")
+        print(f"A1/A2 repeat-agreement (normalized WER, no threshold): "
+              f"{out['repeat_agreement_a1_a2_norm_wer']}")
+    print(f"scope: {out['scope']}")
+    if "limits" in out:
+        print(f"limits: {out['limits']}")
+    print(f"summary: {out['summary_dir']}")
+    return 0
 
 
 def cmd_swcontrol(args) -> int:
@@ -38,11 +71,12 @@ def main() -> int:
     p.add_argument("--wpm", type=int, default=170)
     p = sub.add_parser("controlled")
     p.add_argument("--surface", required=True)
+    p.add_argument("--wpm", type=int, default=170)
     args = ap.parse_args()
     if args.cmd == "swcontrol":
         return cmd_swcontrol(args)
-    print("controlled run is task 7 and is not implemented yet; nothing played.",
-          file=sys.stderr)
+    if args.cmd == "controlled":
+        return cmd_controlled(args)
     return 2
 
 
