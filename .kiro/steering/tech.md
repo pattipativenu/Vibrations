@@ -2,6 +2,7 @@
 
 ## Fixed constants (ask the user before changing any)
 - Speed factor: **40x**. Output audio: **16 kHz WAV**. Platform: local Apple Silicon Mac, terminal only.
+- Other factors: approved for exploration (user, 2026-12-02); 40x remains the default. The 40x controlled run stays at 40x. Exploration runs record the approval in their manifest.
 - Slow audio by **resampling** (frequencies divide by the factor). Never use pitch-preserving time-stretch.
 - Playback: `afplay` only, built-in speakers, fixed output volume (logged every run).
 

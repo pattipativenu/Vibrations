@@ -68,6 +68,10 @@ def missing_fields(manifest: dict) -> list[str]:
     return [f for f in REQUIRED_FIELDS if f not in manifest]
 
 
+FACTOR_APPROVAL = "approved for exploration; 40x remains the default"
+PROVENANCE_OF_S = ("f_lo", "f_hi", "speech_lo", "speech_hi")
+
+
 @dataclass(frozen=True)
 class RunVariables:
     s_hz: float | None
@@ -75,6 +79,8 @@ class RunVariables:
     f_hi: float | None
     speech_lo: float | None
     speech_hi: float | None
+    playback_bandlimit: list | None     # [lo, hi] Hz (D1), None if not applied
+    factor: int
     peak: float
     volume: int | str
     surface: str
@@ -87,7 +93,8 @@ def slice_baseline(slice_root: str = SLICE_ROOT) -> tuple[str, RunVariables, lis
     """The earlier unshifted 40x slice as Previous_Real_Run (Req 14.4).
 
     Shift 0, no sweep band, no speech-band parameters (it used 3-190 Hz in reconstruction),
-    peak 0.9, volume as logged in its result.json, surface unknown (not logged).
+    no playback band-limit, factor 40, peak 0.9, volume as logged in its result.json,
+    surface unknown (not logged).
     """
     vols = set()
     for p in glob.glob(os.path.join(slice_root, "*", "result.json")):
@@ -98,7 +105,8 @@ def slice_baseline(slice_root: str = SLICE_ROOT) -> tuple[str, RunVariables, lis
     notes = ["surface and placement of runs/slice: unknown (UNVERIFIED, not logged)"]
     if volume == UNKNOWN:
         notes.append("volume of runs/slice: unknown (UNVERIFIED)")
-    return slice_root, RunVariables(0.0, None, None, None, None, 0.9, volume, UNKNOWN), notes
+    return slice_root, RunVariables(0.0, None, None, None, None, None, 40, 0.9, volume,
+                                    UNKNOWN), notes
 
 
 def previous_real_run(root: str = ROOT, slice_root: str = SLICE_ROOT):
@@ -107,7 +115,7 @@ def previous_real_run(root: str = ROOT, slice_root: str = SLICE_ROOT):
     for p in glob.glob(os.path.join(root, "*", MANIFEST)):
         m = json.load(open(p))
         if (m.get("kind") == "real" and m.get("status") == STATUS_COMPLETE
-                and m.get("status_reason") is None and "run_variables" in m):
+                and m.get("status_reason") is None and isinstance(m.get("run_variables"), dict)):
             found.append((m.get("created", ""), os.path.dirname(p), m["run_variables"]))
     if found:
         _, d, rv = max(found)
@@ -115,34 +123,60 @@ def previous_real_run(root: str = ROOT, slice_root: str = SLICE_ROOT):
     return slice_baseline(slice_root)
 
 
-def changed_variables(prev: RunVariables, new: RunVariables) -> tuple[list[str], list[str]]:
-    """(counted changes, uncounted 'unknown -> value' changes, D2 / Req 15.7)."""
-    counted, uncounted = [], []
+def changed_variables(prev: RunVariables, new: RunVariables) -> dict:
+    """Changes from prev to new, grouped into counted changes (Req 14.3-14.6, 15.7).
+
+    - unknown -> value: recorded, not counted (D2).
+    - f_lo, f_hi, speech_lo, speech_hi when prev has s = 0: provenance of s, not counted.
+    - playback_bandlimit when s goes from 0 to nonzero: one change together with s_hz.
+    """
+    changed, uncounted, provenance = [], [], []
+    prev_s_zero = not prev.s_hz
     for f in fields(RunVariables):
         a, b = getattr(prev, f.name), getattr(new, f.name)
         if a == b:
             continue
         if a == UNKNOWN:
             uncounted.append(f"{f.name}: unknown -> {b}, not counted, UNVERIFIED")
+        elif f.name in PROVENANCE_OF_S and prev_s_zero:
+            provenance.append(f"{f.name}: {a} -> {b}, provenance of s, not counted")
         else:
-            counted.append(f.name)
-    return counted, uncounted
+            changed.append(f.name)
+    groups = [[c] for c in changed if c != "playback_bandlimit"]
+    if "playback_bandlimit" in changed:
+        coupled = prev_s_zero and "s_hz" in changed
+        if coupled:
+            next(g for g in groups if g[0] == "s_hz").append("playback_bandlimit")
+        else:
+            groups.append(["playback_bandlimit"])
+    return {"changed_variables": changed, "groups": groups, "uncounted_changes": uncounted,
+            "provenance_of_s": provenance}
 
 
-def one_variable_caveat(counted: list[str], uncounted: list[str]) -> str:
-    base = f"only {', '.join(counted) or 'no variable'} changed"
-    if uncounted:
-        names = ", ".join(u.split(":")[0] for u in uncounted)
-        return f"{base}, excluding the change of {names} from unknown"
-    return base
+def one_variable_caveat(ch: dict) -> str:
+    parts = [" and ".join(g) + (" (changed together, counted as one change)" if len(g) > 1
+                                else "") for g in ch["groups"]]
+    text = f"only {'; '.join(parts) or 'no variable'} changed"
+    if ch["provenance_of_s"]:
+        names = ", ".join(p.split(":")[0] for p in ch["provenance_of_s"])
+        text += f"; {names} recorded as provenance of s because the previous run had s = 0"
+    if ch["uncounted_changes"]:
+        names = ", ".join(u.split(":")[0] for u in ch["uncounted_changes"])
+        text += f"; excluding the change of {names} from unknown"
+    return text
 
 
 def check_one_variable(prev: RunVariables, new: RunVariables) -> dict:
-    """Refuse a plan with an empty surface or more than one counted change (Req 14.3, 15.3)."""
-    if not str(new.surface).strip() or new.surface == UNKNOWN:
+    """Refuse a plan with an empty surface or more than one counted change (Req 14.3, 15.3).
+
+    "unknown" is accepted as a surface and recorded as UNVERIFIED.
+    """
+    if not str(new.surface).strip():
         raise PlanRefused("surface and placement description is empty; enter it before the run")
-    counted, uncounted = changed_variables(prev, new)
-    if len(counted) > 1:
-        raise PlanRefused(f"more than one run variable changed: {counted}")
-    return {"changed_variables": counted, "uncounted_changes": uncounted,
-            "one_variable_caveat": one_variable_caveat(counted, uncounted)}
+    ch = changed_variables(prev, new)
+    if len(ch["groups"]) > 1:
+        raise PlanRefused(f"more than one run variable changed: {ch['groups']}")
+    ch["one_variable_caveat"] = one_variable_caveat(ch)
+    ch["notes"] = (["surface of this run: unknown (UNVERIFIED)"]
+                   if new.surface == UNKNOWN else [])
+    return ch

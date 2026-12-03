@@ -40,6 +40,10 @@ class Plan:
     shift: S.ShiftParams = field(default_factory=S.ShiftParams)
     sentences: tuple = (("A", Sc.SENTENCES["A"]), ("B", Sc.SENTENCES["B"]))
     captures: tuple = tuple(sorted(CAPTURES.items()))
+    factor_approved: bool = False   # Factor_Exploration_Approval, needed if factor != 40
+
+    def factor_note(self) -> str:
+        return "default 40x" if self.factor == S.FACTOR else RN.FACTOR_APPROVAL
 
 
 def simulate(played: np.ndarray, capture_path: str, start_s: float = START_S) -> np.ndarray:
@@ -59,7 +63,8 @@ def played_files(plan: Plan, cache_dir: str = S.CACHE_DIR, run: Callable = subpr
     out = {}
     s = None
     for key, text in plan.sentences:
-        p, h, s = S.cached_played(text, plan.wpm, plan.shift, plan.factor, cache_dir, run)
+        p, h, s = S.cached_played(text, plan.wpm, plan.shift, plan.factor, cache_dir, run,
+                                  plan.factor_approved)
         out[key] = (p, h)
     n = sf.info(out["A"][0]).frames
     sp = os.path.join(cache_dir, f"silence_{n}.wav")
@@ -88,7 +93,7 @@ def run_software_control(plan: Plan = Plan(), root: str = RN.ROOT,
     params = R.ReconParams(s_hz=s, f_lo=plan.shift.f_lo, f_hi=plan.shift.f_hi,
                            speech_lo_hz=plan.shift.speech_lo / plan.factor,
                            speech_hi_hz=plan.shift.speech_hi / plan.factor,
-                           factor=plan.factor)
+                           factor=plan.factor, factor_approved=plan.factor_approved)
     sentences = dict(plan.sentences)
     runs_for_rules, details = [], {}
     for label, ref_key in (("silence", None), ("A", "A"), ("B", "B")):
@@ -123,14 +128,17 @@ def run_software_control(plan: Plan = Plan(), root: str = RN.ROOT,
             normalization_rule=Sc.NORMALIZATION_RULE, timings_s={},
             model="simulated (no hardware)", primary_axis=Sc.PRIMARY_AXIS,
             run_variables="n/a (simulated)", previous_real_run="n/a (simulated)",
-            changed_variables="n/a (simulated)", label_note="simulated")
+            changed_variables="n/a (simulated)", label_note="simulated",
+            factor_approval=plan.factor_note(),
+            run_label="exploration" if plan.factor != S.FACTOR else "default factor")
         RN.set_status(rd, RN.STATUS_COMPLETE)
         details[label] = {"run_dir": rd, "texts": texts,
                           "vad_segments": {c: tx[c]["vad_segments"] for c in R.CANDIDATES},
                           "vad_off_diagnostic": {c: txd[c]["text"] for c in R.CANDIDATES},
                           "wer": wer}
     rules = Sc.signal_rules(runs_for_rules)
-    outcome = {"label": "simulated", "gate_key": key, "key_fields": key_rec,
+    outcome = {"label": "simulated", "factor": plan.factor, "s_hz": s,
+               "factor_approval": plan.factor_note(), "gate_key": key, "key_fields": key_rec,
                "result": rules["result"], "rules": rules["rules"], "not_met": rules["not_met"],
                "exploratory": rules["exploratory"], "rule_note": RULE_NOTE,
                "primary_axis": rules["primary_axis"], "details": details,

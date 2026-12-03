@@ -106,9 +106,10 @@ def make_source(text: str, wpm: int, out_path: str,
     return x
 
 
-def slow(x: np.ndarray, factor: int = FACTOR) -> np.ndarray:
-    """Resample by `factor` (polyphase). Played at OUT_SR, every frequency is divided by it."""
-    fm.require_factor_approval(float(factor))
+def slow(x: np.ndarray, factor: int = FACTOR, approved: bool = False) -> np.ndarray:
+    """Resample by `factor` (polyphase). Played at OUT_SR, every frequency is divided by it.
+    A factor other than 40 needs `approved=True` (Factor_Exploration_Approval)."""
+    fm.require_factor_approval(float(factor), user_approved=approved)
     return resample_poly(np.asarray(x, dtype=float), int(factor), 1)
 
 
@@ -165,7 +166,7 @@ def _cached(idx: dict, key: str) -> str | None:
 
 
 def cached_slowed(text: str, wpm: int, factor: int = FACTOR, cache_dir: str = CACHE_DIR,
-                  run: Callable = subprocess.run) -> tuple[str, str]:
+                  run: Callable = subprocess.run, approved: bool = False) -> tuple[str, str]:
     """(path, sha256) of the Slowed_WAV; cache key text|wpm|factor (Req 2.7)."""
     text = check_text(text)
     key = "slowed_" + _key(text, wpm, factor)
@@ -175,7 +176,7 @@ def cached_slowed(text: str, wpm: int, factor: int = FACTOR, cache_dir: str = CA
         return hit, idx[key]["sha256"]
     src = os.path.join(cache_dir, key + "_source.wav")
     path = os.path.join(cache_dir, key + ".wav")
-    x = slow(make_source(text, wpm, src, run=run), factor)
+    x = slow(make_source(text, wpm, src, run=run), factor, approved)
     sf.write(path, x.astype(np.float32), OUT_SR, subtype="FLOAT")
     idx[key] = {"path": path, "sha256": sha256_file(path), "source": src,
                 "text": text, "wpm": wpm, "factor": factor}
@@ -185,11 +186,13 @@ def cached_slowed(text: str, wpm: int, factor: int = FACTOR, cache_dir: str = CA
 
 def cached_played(text: str, wpm: int, params: ShiftParams = ShiftParams(),
                   factor: int = FACTOR, cache_dir: str = CACHE_DIR,
-                  run: Callable = subprocess.run) -> tuple[str, str, float]:
+                  run: Callable = subprocess.run, approved: bool = False
+                  ) -> tuple[str, str, float]:
     """(path, sha256, s) of the Played_WAV; key text|wpm|factor|s|band (Req 3.7).
 
     Reused only if the file's current SHA-256 equals the hash recorded at write time.
     """
+    fm.require_factor_approval(float(factor), user_approved=approved)
     s = resolve_shift(params, factor=factor)
     lo, hi = params.slowed_band(factor)
     text = check_text(text)
@@ -198,7 +201,7 @@ def cached_played(text: str, wpm: int, params: ShiftParams = ShiftParams(),
     hit = _cached(idx, key)
     if hit:
         return hit, idx[key]["sha256"], s
-    slowed_path, _ = cached_slowed(text, wpm, factor, cache_dir, run)
+    slowed_path, _ = cached_slowed(text, wpm, factor, cache_dir, run, approved)
     slowed, _ = sf.read(slowed_path)
     y = make_played(slowed, s, lo, hi)
     path = os.path.join(cache_dir, key + ".wav")

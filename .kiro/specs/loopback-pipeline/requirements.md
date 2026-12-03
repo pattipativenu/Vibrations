@@ -29,7 +29,8 @@ The real-device controlled run (Requirement 11) is the project's decision test. 
 - **Signal_Rules**: The decision rules in Requirement 11.5, judged on the Primary_Axis only and declared before the run.
 - **Previous_Real_Run**: The last complete, valid real run before the planned one. Incomplete or invalid runs do not count.
 - **Sweep_Bandlimit**: A switch in the Reconstruction that enables (default) or disables the band-limit to `[f_lo, f_hi]`.
-- **Run_Variables**: The settings that may differ between real runs: shift `s`, sweep band, speech band, Playback_Peak, Playback_Volume, surface and placement.
+- **Run_Variables**: The settings that may differ between real runs: shift `s`, sweep band, speech band, playback band-limit (D1, `[speech_lo/F, speech_hi/F]`), factor, Playback_Peak, Playback_Volume, surface and placement.
+- **Factor_Exploration_Approval**: The user's approval (2026-12-02) to explore factors other than 40, recorded as "approved for exploration; 40x remains the default".
 
 ## Requirements
 
@@ -43,6 +44,8 @@ The real-device controlled run (Requirement 11) is the project's decision test. 
 2. IF a factor other than the Fixed_Factor is requested, THEN THE Pipeline SHALL refuse to run unless explicit user approval is passed (`freqmap.require_factor_approval`).
 3. THE Pipeline SHALL use `afplay` as the only audio output and SHALL NOT open any audio input stream or capture device.
 4. THE Pipeline source files SHALL pass the existing no-microphone scan (`tests/test_forbidden_inputs.py`).
+5. WHERE a factor other than 40 is used, THE Pipeline SHALL record the Factor_Exploration_Approval text in the Run_Dir manifest and SHALL label the run "exploration".
+6. THE controlled run (Requirement 11) SHALL use the Fixed_Factor 40 and SHALL refuse any other factor.
 
 ### Requirement 2: Source and slowing
 
@@ -208,7 +211,9 @@ The real-device controlled run (Requirement 11) is the project's decision test. 
 1. THE Pipeline documentation SHALL list these candidate explanations in this order: (i) slowed speech energy below 50 Hz, where the sweep showed no labelled response; (ii) the frequency shift; (iii) a lower or narrower speech band; (iv) placement or surface; (v) level and nonlinearity at volume 100 (the 0.9 vs 0.3 differences were mostly below the linear 9.5 dB, unexplained).
 2. FOR ALL candidate explanations, THE Pipeline documentation SHALL name a software or no-playback check that is run before any real run addressing that candidate.
 3. WHEN a real run is planned, including the controlled run, THE Pipeline SHALL refuse the plan IF it changes more than one Run_Variable relative to the Previous_Real_Run.
-4. THE Pipeline SHALL treat the earlier unshifted 40x slice (`runs/slice/`, shift 0, Playback_Peak 0.9, Playback_Volume 100 as logged in its `result.json`) as the Previous_Real_Run of the first controlled run, so that the controlled run changes only the shift.
+4. THE Pipeline SHALL treat the earlier unshifted 40x slice (`runs/slice/`, shift 0, no playback band-limit, Playback_Peak 0.9, Playback_Volume 100 as logged in its `result.json`) as the Previous_Real_Run of the first controlled run, so that the controlled run changes the shift and the playback band-limit together, counted as one change.
+5. WHEN the Previous_Real_Run has `s = 0`, THE Pipeline SHALL record changes of `f_lo`, `f_hi`, `speech_lo` and `speech_hi` as provenance of `s` and SHALL NOT count them; WHEN `s` is nonzero in both runs, THE Pipeline SHALL count them.
+6. WHEN `s` changes from 0 to a nonzero value, THE Pipeline SHALL list the playback band-limit as changed together with `s` and count both as one change; otherwise a playback band-limit change SHALL count on its own.
 
 ### Requirement 15: Run variable record
 
@@ -216,13 +221,26 @@ The real-device controlled run (Requirement 11) is the project's decision test. 
 
 #### Acceptance Criteria
 
-1. THE Pipeline SHALL record in each Run_Dir manifest the Run_Variables: shift `s`, sweep band `[f_lo, f_hi]`, speech band, Playback_Peak, Playback_Volume, and a free-text surface and placement description entered by the user.
+1. THE Pipeline SHALL record in each Run_Dir manifest the Run_Variables: shift `s`, sweep band `[f_lo, f_hi]`, speech band, playback band-limit, factor, Playback_Peak, Playback_Volume, and a free-text surface and placement description entered by the user.
 2. THE Pipeline SHALL record in each Run_Dir manifest the path of the Previous_Real_Run and the names of the Run_Variables that differ from it.
-3. IF the surface and placement description is empty, THEN THE Pipeline SHALL refuse to start the run.
+3. IF the surface and placement description is empty, THEN THE Pipeline SHALL refuse to start the run. The value "unknown" is accepted and recorded as UNVERIFIED.
 4. THE Pipeline SHALL take the surface and placement description from the user; for the first controlled run it SHALL be the same text the user gives for the sweep setup.
 5. WHERE a Run_Variable was not logged for an earlier run (the surface and placement of `runs/slice/` and of both sweep runs), THE Pipeline SHALL record it as UNVERIFIED and SHALL record the user's later description of it as "recalled, not logged".
 6. THE Pipeline SHALL record the surface and placement of `runs/slice/` and of both sweep runs as "unknown" (UNVERIFIED), because no description was logged or supplied.
-7. WHEN a Run_Variable changes from "unknown" to a value, THE Pipeline SHALL NOT count it as a change for Requirement 14.3, SHALL record it in the manifest as "<name>: unknown -> <value>, not counted, UNVERIFIED", and SHALL state in every report that claims only one variable changed that this claim excludes the change from "unknown".
+7. WHEN a Run_Variable changes from "unknown" to a value, THE Pipeline SHALL NOT count it as a change for Requirement 14.3, SHALL record it in the manifest as "<name>: unknown -> <value>, not counted, UNVERIFIED", and SHALL state in every report that claims only one variable changed that this claim excludes the change from "unknown", that the shift and the playback band-limit changed together where Requirement 14.6 applies, and which fields were recorded as provenance of `s`.
+
+### Requirement 16: Realistic software check (diagnostic only)
+
+**User Story:** As the project owner, I want the software control repeated with a measured response shape and real noise, so that I can see how much margin the chain has before spending playback time.
+
+#### Acceptance Criteria
+
+1. THE Pipeline SHALL shape the Played_WAV with the z-axis amplitude response estimated from the 0.9 sweep (`run_20261202_185643_a0.9`, tone amplitude minus baseline, linear interpolation in dB between grid points), and SHALL label the response "derived from one sweep per amplitude, assumes a linear response".
+2. THE Pipeline SHALL add noise taken from the real recordings `runs/slice/silent1` and `runs/slice/silent2` on all three axes, with the signal on z only.
+3. FOR ALL chosen SNRs of +10, +5, 0 and -5 dB (z axis, in the shifted played band), THE Pipeline SHALL run sentence A, sentence B and silence through the same reconstruction, transcription and scoring code as a real run and SHALL report the Signal_Rules outcome per SNR.
+4. THE Pipeline SHALL label every output "simulated" and "SNR chosen", and SHALL also report the SNR implied by the estimated response and the noise as an estimate (UNVERIFIED, linear assumption).
+5. THE realistic check SHALL NOT be used as the gate of Requirement 9.5 and SHALL NOT write to the gate directory.
+6. THE realistic check SHALL run for factor 40 first, then for each factor that fits the 0.9 z band.
 
 ## Out of scope (to confirm)
 

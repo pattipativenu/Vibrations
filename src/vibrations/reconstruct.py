@@ -34,6 +34,7 @@ class ReconParams:
     speech_lo_hz: float = 7.5        # Req 5.9, default speech_lo / 40
     speech_hi_hz: float = 75.0       # default speech_hi / 40
     factor: int = FACTOR
+    factor_approved: bool = False    # Factor_Exploration_Approval for factor != 40
 
     def record(self) -> dict:
         return asdict(self)
@@ -66,7 +67,7 @@ def _to_out_rate(sig: np.ndarray, fs: float, factor: int) -> np.ndarray:
 
 def reconstruct(t: np.ndarray, xyz: np.ndarray, p: ReconParams) -> tuple[dict, float]:
     """Return ({candidate: audio at OUT_SR, peak <= 0.9}, measured sensor fs)."""
-    fm.require_factor_approval(float(p.factor))
+    fm.require_factor_approval(float(p.factor), user_approved=p.factor_approved)
     u, fs = _uniform_grid(t, np.asarray(xyz, dtype=float))
     bands = []
     for k in range(3):
