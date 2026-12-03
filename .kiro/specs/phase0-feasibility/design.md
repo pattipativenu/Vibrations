@@ -24,7 +24,7 @@ Notation: Python signatures (project stack per `tech.md`) with `pascal` pseudoco
 | No root needed: `IOHIDDeviceOpen` succeeds as uid 501 | VERIFIED | `scripts/phase0a_open_test.py`, `results.md` |
 | `macimu==0.2.0` `start()` raises `PermissionError` when `os.geteuid() != 0` | VERIFIED | `.venv/.../macimu/__init__.py` line 205. Scripts patch `macimu.os.geteuid = lambda: 0` in-process only |
 | `decimation` keeps 1 in N reports. `decimation=1` is used | VERIFIED | `macimu/_spu.py`, `macimu/__init__.py` |
-| Nyquist is about 402 Hz | Arithmetic from 804.9 Hz | Nothing above about 400 Hz is observable |
+| Nyquist is about 402 Hz (arithmetic from 804.9 Hz) | Rate VERIFIED; the claim "nothing above ~400 Hz is observable" is UNVERIFIED | Whether content above ~402 Hz is low-pass filtered by the sensor or aliases down into the band is untested. Check: extended sweep 300 Hz-4 kHz (probe-experiments spec) |
 
 ### Reference noise figure
 

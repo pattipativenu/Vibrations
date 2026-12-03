@@ -8,7 +8,7 @@ Hardware safety rule for every task: all tests use `tmp_path` roots and fake har
 
 ## Tasks
 
-- [ ] 1. Write bug condition exploration tests
+- [x] 1. Write bug condition exploration tests
   - **Property 1: Bug Condition** - Placeholder surfaces, quarantined runs and real hardware under pytest are refused
   - **CRITICAL**: These tests MUST FAIL on unfixed code. The failure confirms the bug exists
   - **DO NOT attempt to fix the test or the code when it fails**
@@ -30,7 +30,7 @@ Hardware safety rule for every task: all tests use `tmp_path` roots and fake har
   - Mark the task complete when the tests are written, run, and the failures are documented
   - _Requirements: 1.1, 1.2, 1.3, 2.1, 2.2, 2.3_
 
-- [ ] 2. Write preservation property tests (BEFORE implementing fix)
+- [x] 2. Write preservation property tests (BEFORE implementing fix)
   - **Property 2: Preservation** - Confirmed real runs, ledger-free lookups and faked hardware behave as before
   - **IMPORTANT**: Follow observation-first methodology. Run the UNFIXED code on non-bug-condition inputs, record the outputs, then write tests that assert them
   - Non-bug condition (`NOT isBugCondition`): no `--i-am-hands-off`, or a non-placeholder surface including `unknown`; no ledger file, or a valid ledger listing none of the candidate runs; `Hardware` with every field faked; any `Hardware` construction outside pytest
@@ -45,9 +45,9 @@ Hardware safety rule for every task: all tests use `tmp_path` roots and fake har
   - Mark the task complete when the tests are written, run, and passing on unfixed code
   - _Requirements: 2.1, 3.1, 3.2, 3.3_
 
-- [ ] 3. Fix the controlled playback guard
+- [x] 3. Fix the controlled playback guard
 
-  - [ ] 3.1 Add placeholder detection and the quarantine ledger to `src/vibrations/runs.py`
+  - [x] 3.1 Add placeholder detection and the quarantine ledger to `src/vibrations/runs.py`
     - Add `FILLER_SURFACES = ("todo", "tbd", "placeholder", "xxx", "...", "…")` and `placeholder_surface(surface) -> str | None` following `isPlaceholder`. Reasons: "is empty", "is a placeholder (<...>)", "is a placeholder (filler word)". `unknown` returns `None`
     - In `check_one_variable`, replace the emptiness test with `why = placeholder_surface(new.surface)` and raise `PlanRefused(f"surface and placement description {why}; enter it before the run")`. The empty case keeps the exact existing message
     - Add `QUARANTINE_NAME = "_quarantine.json"` and `quarantine_path(root)` that returns the file in the parent directory of `os.path.abspath(root)`
@@ -58,7 +58,7 @@ Hardware safety rule for every task: all tests use `tmp_path` roots and fake har
     - _Preservation: Preservation Requirements from design (same `check_one_variable` result for real surfaces and `unknown`; same `previous_real_run` result with no ledger)_
     - _Requirements: 2.1, 2.2, 3.1_
 
-  - [ ] 3.2 Add the pytest guard to `Hardware` in `src/vibrations/tone_response.py`
+  - [x] 3.2 Add the pytest guard to `Hardware` in `src/vibrations/tone_response.py`
     - Add `class RealHardwareInTests(RuntimeError)` with a docstring saying tests must inject fakes for every `Hardware` field
     - Add `_under_pytest()` returning `"PYTEST_CURRENT_TEST" in os.environ or "pytest" in sys.modules`
     - Add `__setattr__` to `Hardware`: under pytest, if `value is _REAL_DEFAULTS.get(name)`, raise `RealHardwareInTests(f"Hardware.{name} is the real default under pytest; inject a fake")`. Define `_REAL_DEFAULTS = {f.name: f.default for f in fields(Hardware)}` right after the class
@@ -68,7 +68,7 @@ Hardware safety rule for every task: all tests use `tmp_path` roots and fake har
     - _Preservation: fully faked construction, fake-to-fake reassignment, and `Hardware()` outside pytest are unchanged_
     - _Requirements: 2.3, 3.3_
 
-  - [ ] 3.3 Refuse placeholder surfaces early in `cmd_controlled` in `scripts/loopback.py`
+  - [x] 3.3 Refuse placeholder surfaces early in `cmd_controlled` in `scripts/loopback.py`
     - After the `--i-am-hands-off` check (exit 5, unchanged) and before `C.build_plan`, call `why = RN.placeholder_surface(args.surface)`. If set, print `plan refused: surface and placement description {why}; describe the real surface and placement` to stderr and return 2
     - Nothing under `runs/` is read and no hardware is built on this path
     - _Bug_Condition: C1 of isBugCondition(X) from design_
@@ -76,7 +76,7 @@ Hardware safety rule for every task: all tests use `tmp_path` roots and fake har
     - _Preservation: exit 5 without the flag; exit codes 2, 3, 4 for real surfaces unchanged_
     - _Requirements: 2.1, 3.1_
 
-  - [ ] 3.4 Add the guard comment in `run_controlled` in `src/vibrations/controlled.py`
+  - [x] 3.4 Add the guard comment in `run_controlled` in `src/vibrations/controlled.py`
     - Keep `hw = hw or tr.Hardware()` and add one comment sentence saying it raises `RealHardwareInTests` under pytest before the factor check, the gate or any hardware call
     - Keep calling `RN.previous_real_run(root, ...)` with the default ledger so the quarantine applies at the run-time recheck
     - _Bug_Condition: C2 and C3 of isBugCondition(X) from design_
@@ -84,12 +84,12 @@ Hardware safety rule for every task: all tests use `tmp_path` roots and fake har
     - _Preservation: gate and one-variable check before the first play; volume restore on every exit path_
     - _Requirements: 2.2, 2.3, 3.1, 3.2_
 
-  - [ ] 3.5 Tighten the steering in `.kiro/steering/tech.md` (lines 11-13)
+  - [x] 3.5 Tighten the steering in `.kiro/steering/tech.md` (lines 11-13)
     - Line 12: the agent never runs a command that can play audio without the user's explicit confirmation in the current conversation. Name any `afplay` path, `scripts/loopback.py controlled` and `scripts/tone_sweep.py`. The agent does not pass `--i-am-hands-off` on the user's behalf. Smoke tests and all tests use fake hardware (every `Hardware` field injected), and a real `Hardware` raises under pytest
     - Line 13: keep the `_ACCIDENTAL_controlled_DO_NOT_USE/` rule. Add that voided runs are listed in `runs/_quarantine.json`, are never a previous real run, and that a malformed ledger refuses the plan
     - _Requirements: 2.4_
 
-  - [ ] 3.6 Add the unit and integration tests from the design to `tests/test_playback_guard.py`
+  - [x] 3.6 Add the unit and integration tests from the design to `tests/test_playback_guard.py`
     - `placeholder_surface`: empty, whitespace, `<text>`, `<>`, `TODO`, `tbd`, `Placeholder`, `XXX`, `...`, `…` with surrounding whitespace return a reason. `unknown`, `Unknown`, `desk, lid open, on its feet` and `desk <left>` return `None`
     - `quarantined`: missing file gives an empty set; a valid file gives basenames (`runs/loopback/X`, an absolute path and `X` are equivalent); bad JSON, a top-level list, a missing `quarantined` key, an entry without `run`, an empty `run`, and an unreadable file (`chmod 000` on a `tmp_path` file, restored in teardown) each raise `PlanRefused` naming the path
     - `previous_real_run`: a quarantined newest run falls back to the next newest valid run; all real runs quarantined falls back to the slice; an explicit `ledger=` overrides the default path
@@ -97,7 +97,7 @@ Hardware safety rule for every task: all tests use `tmp_path` roots and fake har
     - Integration: a full fake-hardware controlled run in `tmp_path` with a ledger listing an unrelated name matches `test_controlled_run_signal_observed`. Quarantining the B run of a completed fake run makes `build_plan` choose a different previous run, and a malformed ledger makes `build_plan` raise `PlanRefused`. `C.run_controlled(plan)` without `hw` raises `RealHardwareInTests` and creates no run directory under the `tmp_path` root. Plan building in these tests uses `tmp_path` roots only, never the default `runs/` tree
     - _Requirements: 2.1, 2.2, 2.3, 3.1, 3.2_
 
-  - [ ] 3.7 Verify bug condition exploration tests now pass
+  - [x] 3.7 Verify bug condition exploration tests now pass
     - **Property 1: Expected Behavior** - Placeholder surfaces, quarantined runs and real hardware under pytest are refused
     - **IMPORTANT**: Re-run the SAME tests from task 1. Do NOT write new tests
     - The tests from task 1 encode the expected behavior. When they pass, the expected behavior is satisfied
@@ -105,27 +105,27 @@ Hardware safety rule for every task: all tests use `tmp_path` roots and fake har
     - **EXPECTED OUTCOME**: Tests PASS. This confirms the bug is fixed
     - _Requirements: 2.1, 2.2, 2.3_
 
-  - [ ] 3.8 Verify preservation tests still pass
+  - [x] 3.8 Verify preservation tests still pass
     - **Property 2: Preservation** - Confirmed real runs, ledger-free lookups and faked hardware behave as before
     - **IMPORTANT**: Re-run the SAME tests from task 2. Do NOT write new tests
     - Run the preservation property tests from task 2
     - **EXPECTED OUTCOME**: Tests PASS. This confirms no regressions
     - _Requirements: 3.1, 3.2, 3.3_
 
-- [ ] 4. Update the stale CLI docstring in `scripts/loopback.py` (design addition; drop this task if not wanted)
+- [x] 4. Update the stale CLI docstring in `scripts/loopback.py` (design addition; drop this task if not wanted)
   - Replace the `controlled --surface "<text>"` and "Not implemented yet; refuses" lines with `controlled --surface "desk, lid open, on its feet" --i-am-hands-off`
   - Add a note that this plays audio for about 8 minutes, is run by the user only, and refuses placeholder surfaces
   - Verify by reading the file. Do not run the command
   - _Requirements: 2.1, 2.4_
 
-- [ ] 5. Create `runs/_quarantine.json` for the accidental runs (design addition; drop this task if not wanted)
+- [x] 5. Create `runs/_quarantine.json` for the accidental runs (design addition; drop this task if not wanted)
   - Create the new git-ignored file `runs/_quarantine.json` listing the five run names in `runs/_ACCIDENTAL_controlled_DO_NOT_USE/`: `20261203_111138_364950_silent1`, `20261203_111343_969725_A1`, `20261203_111545_374763_A2`, `20261203_111743_919435_silent2`, `20261203_111943_342735_B`, each with reason "uncontrolled, accidental, 2026-12-03" and date "2026-12-03"
   - Do not move, edit or delete anything in `runs/_ACCIDENTAL_controlled_DO_NOT_USE/` or `runs/loopback/`
   - Verify read-only: `uv run python -c "from vibrations import runs as RN; print(sorted(RN.quarantined('runs/_quarantine.json')))"` prints the five names and raises nothing. This reads files only and touches no hardware
   - Depends on task 3.1
   - _Requirements: 2.2_
 
-- [ ] 6. Checkpoint - Ensure all tests pass
+- [x] 6. Checkpoint - Ensure all tests pass
   - Run the full suite once, non-watch: `uv run pytest`
   - Confirm the 259 existing tests pass plus all new tests in `tests/test_playback_guard.py`, and report the total count
   - Confirm no test ran real hardware: the suite must not play audio, and no `RealHardwareInTests` is raised outside the tests that expect it

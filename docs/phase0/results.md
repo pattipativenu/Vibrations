@@ -35,6 +35,18 @@ B = "Seven purple umbrellas drifted across the harbor".
 
 Verdict: no speech signal recovered in this slice.
 
+## Tested range and limits (standing note)
+
+- The sensor response is **tested only over 10-300 Hz** (the tone sweep grid). Behaviour above
+  300 Hz is **untested**. Any statement about the sensor "band" here refers to 10-300 Hz.
+- The sample rate is ~804.9 Hz (VERIFIED), so Nyquist is ~402 Hz (arithmetic). Whether the
+  sensor low-pass filters content above Nyquist or **aliases** it down into the measured band is
+  **UNVERIFIED**; the extended sweep 300 Hz-4 kHz (probe-experiments spec) would test it.
+- `macimu` decimation drops samples with no anti-alias filter (read from `_spu.py`), so
+  `decimation=1` is used; any aliasing claim for other decimation settings is UNVERIFIED.
+- The 60/100/150 Hz lines seen during the 20 and 50 Hz tones are at odd multiples of the tone;
+  whether they are speaker/amplifier harmonics or a sensor effect is UNVERIFIED.
+
 ## Tone sweep 10-300 Hz (spec phase0-feasibility, diagnostic only)
 Full report: `docs/phase0/tone_sweep_report.md`. Runs `run_20261202_185643_a0.9` and
 `run_20261202_192759_a0.3`, both valid, volume 100, built-in speakers, 804.8-804.9 Hz.
