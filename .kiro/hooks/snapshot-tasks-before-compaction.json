@@ -9,7 +9,8 @@
         "type": "command",
         "command": "python3 scripts/hooks/snapshot_tasks.py"
       },
-      "timeout": 10
+      "timeout": 10,
+      "enabled": true
     }
   ]
 }

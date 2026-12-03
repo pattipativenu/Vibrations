@@ -9,7 +9,8 @@
         "type": "command",
         "command": "python3 scripts/hooks/load_project_context.py"
       },
-      "timeout": 30
+      "timeout": 30,
+      "enabled": true
     }
   ]
 }

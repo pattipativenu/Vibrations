@@ -9,7 +9,8 @@
         "type": "command",
         "command": "python3 scripts/hooks/restore_rules.py"
       },
-      "timeout": 10
+      "timeout": 10,
+      "enabled": true
     }
   ]
 }

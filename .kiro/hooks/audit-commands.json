@@ -10,7 +10,8 @@
         "type": "command",
         "command": "python3 scripts/hooks/audit_commands.py"
       },
-      "timeout": 10
+      "timeout": 10,
+      "enabled": true
     }
   ]
 }

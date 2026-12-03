@@ -9,7 +9,8 @@
         "type": "command",
         "command": "python3 scripts/hooks/run_pytest_after_task.py"
       },
-      "timeout": 600
+      "timeout": 600,
+      "enabled": true
     }
   ]
 }
