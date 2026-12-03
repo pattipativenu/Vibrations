@@ -86,20 +86,20 @@ volume 100, same sentences, same bed/fan surface text, laptop not moved). The co
     - **Validates: Requirements 1.5, 4.7**
   - [x] 3.4 Run the full suite; commit only if pytest exits 0
 
-- [ ] 4. Calibration capture (`src/vibrations/calibration.py`, new; fake hardware only)
-  - [ ] 4.1 Write the failing tests first (`tests/test_calibration.py`)
+- [x] 4. Calibration capture (`src/vibrations/calibration.py`, new; fake hardware only)
+  - [x] 4.1 Write the failing tests first (`tests/test_calibration.py`)
     - `make_chirp`: sweeps 78 to 152 Hz over 20 s, 0.5 s ramps, peak 0.9, 16 kHz float32; its autocorrelation has one dominant peak inside +-3000 ms (not periodic)
     - `run_calibration` with fake hardware and a fake capture: the silent segment of at least 20 s is recorded before the first chirp, with no `play` call during it; five `play` calls in order; marks `silent`, `repeat_1` to `repeat_5` saved; raw `sensor.csv` written; manifest `kind: calibration`; surface text, volume, peak and device recorded
     - Preconditions abort before any play (wrong device, muted, unreadable volume); the volume is restored on success, exception and interrupt; an invalid capture is marked invalid
     - The calibration run is never chosen by `previous_real_run`; a calibration with a different surface, volume or peak from the speech plan is refused (Req 2.4)
     - Run them and record that they fail
     - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 2.4_
-  - [ ] 4.2 Implement `make_chirp` and `run_calibration` using `tone_response.Hardware`, `Capture`, `check_playback_preconditions`
+  - [x] 4.2 Implement `make_chirp` and `run_calibration` using `tone_response.Hardware`, `Capture`, `check_playback_preconditions`
     - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5_
-  - [ ] 4.3 Example test for Property 8, calibration part: no `play` without a saved precheck pass
+  - [x] 4.3 Example test for Property 8, calibration part: no `play` without a saved precheck pass
     - **Property 8: No playback without the prerequisites**
     - **Validates: Requirements 1.3, 2.4, 6.3**
-  - [ ] 4.4 Run the full suite; commit only if pytest exits 0
+  - [x] 4.4 Run the full suite; commit only if pytest exits 0
 
 - [ ] 5. Software precheck (`src/vibrations/wiener_precheck.py`, new; software only)
   - [ ] 5.1 Write the failing tests first (`tests/test_wiener_precheck.py`)
