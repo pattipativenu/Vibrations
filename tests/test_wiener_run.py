@@ -12,6 +12,7 @@ from test_controlled import Clock, FakeTools, fake_hw, seed_gate
 from test_wiener_h import make_cal_dir
 from test_wiener_runs import PINNED_NAMES, copy_pinned, pinned_rv
 from vibrations import freeze as FZ
+from vibrations import mageq as M
 from vibrations import runs as RN
 from vibrations import scoring as Sc
 from vibrations import swcontrol as SW
@@ -211,6 +212,10 @@ def test_prereg_written_before_first_play_with_fields(env):
 @pytest.mark.parametrize("field,value", [
     ("gate", 0.4), ("band_hz", [80.0, 150.0]), ("lag_search_s", 2.0),
     ("lambda_rule", "something else"), ("min_repeat_z", 5), ("welch", {"window": "hann"}),
+    ("exploratory", {"z_mageq": {**M.MAGEQ, "cap_db": 30.0}}),
+    ("exploratory", {"z_mageq": {**M.MAGEQ, "smoothing_bins": 3}}),
+    ("exploratory", {"z_mageq": {**M.MAGEQ, "coherence_gate": 0.5}}),
+    ("exploratory", {}),
 ])
 def test_changed_prereg_refuses_reconstruction(env, field, value):
     p = plan_for(env)
@@ -260,7 +265,7 @@ def test_full_fake_run_manifests_and_verdict(env):
         assert isinstance(m["fixed_lag_samples"], int)
         assert m["lag_reference"] == ("A" if label.startswith("silent") else label[0])
         listed = {v["candidate"] for v in m["recon"].values()}
-        assert listed == {"x", "y", "z", "pc1", "z_fixedlag", "z_prev"}
+        assert listed == {"x", "y", "z", "pc1", "z_fixedlag", "z_prev", "z_mageq"}
         assert m["transcripts"]["z"]["label"] == "primary"
         for c in ("x", "y", "pc1", "z_fixedlag", "z_prev"):
             assert "exploratory" in m["transcripts"][c]["label"]
@@ -401,3 +406,70 @@ def test_cli_registers_subcommands(cli, monkeypatch):
                                      "d", "--dry-run"])
     assert cli.main() == 0
     assert seen == [("cal", "s"), ("wr", "d")]
+
+
+# --- Requirement 9: z_mageq (exploratory, magnitude-only) -------------------------------------
+def test_prereg_contains_z_mageq_settings(env):
+    p = plan_for(env)
+    path, _ = WR.write_or_check_prereg(p, git_info=lambda: ("c", False))
+    d = json.load(open(path))
+    assert d["exploratory"] == {"z_mageq": M.MAGEQ}
+    assert d["exploratory"]["z_mageq"]["cap_db"] == 20.0
+    assert d["exploratory"]["z_mageq"]["smoothing_bins"] == 5
+    assert d["exploratory"]["z_mageq"]["coherence_gate"] is None
+
+
+def test_prereg_record_shows_z_mageq_without_calibration():
+    rec = WR.planned_prereg_constants()
+    assert rec["exploratory"] == {"z_mageq": M.MAGEQ}
+    assert rec["gate"] == 0.5 and rec["band_hz"] == [81.25, 148.75]
+
+
+def test_code_mageq_constant_change_refuses_reconstruction(env, monkeypatch):
+    p = plan_for(env)
+    path, sha = WR.write_or_check_prereg(p, git_info=lambda: ("c", False))
+    monkeypatch.setattr(M, "MAGEQ", {**M.MAGEQ, "cap_db": 25.0})
+    with pytest.raises(WR.PreregViolation):
+        WR.verify_prereg(path, sha, p.frozen_path)
+
+
+def test_z_mageq_written_transcribed_and_labelled(env):
+    hw, _ = fake_hw(Clock())
+    out = run(env, plan_for(env), hw)
+    for label in ("silent1", "A1", "A2", "silent2", "B"):
+        m = RN.read_manifest(out["run_dirs"][label])
+        e = m["recon"][f"{label}_z_mageq"]
+        assert e["candidate"] == "z_mageq" and len(e["sha256"]) == 64
+        assert m["transcripts"]["z_mageq"]["label"] == M.MAGEQ["label"]
+        assert m["transcripts"]["z_mageq"]["vad"] is True
+
+
+def test_verdict_ignores_z_mageq(env):
+    only_mageq = {"A1_z_mageq": A, "A2_z_mageq": A, "B_z_mageq": B}
+    hw, _ = fake_hw(Clock())
+    out = run(env, plan_for(env), hw, tools=Whisper(only_mageq))
+    assert out["result"] == Sc.NO_SIGNAL
+    assert "z_mageq" not in out["per_candidate"]
+    row = {r["candidate"]: r for r in out["report"]["z_variants"]["rules"]}
+    assert row["z_mageq"]["meets_rules"] is True and row["z_mageq"]["label"] == M.MAGEQ["label"]
+    assert row["z"]["meets_rules"] is False and row["z"]["label"] == "pre-registered"
+
+
+def test_report_z_variants_table(env):
+    hw, _ = fake_hw(Clock())
+    out = run(env, plan_for(env), hw)
+    tab = out["report"]["z_variants"]
+    cands = ("z", "z_prev", "z_fixedlag", "z_mageq")
+    rows = tab["rows"]
+    assert {(r["capture"], r["candidate"]) for r in rows} == {
+        (c, k) for c in ("silent1", "A1", "A2", "silent2", "B") for k in cands}
+    for r in rows:
+        assert "transcript" in r and "vad_segments" in r
+        if r["capture"].startswith("silent"):
+            assert "words" in r
+        else:
+            assert {"own_raw", "own_norm", "other_raw", "other_norm"} <= set(r)
+    text = out["report_text"]
+    assert "z variants (only z decides the verdict)" in text
+    assert M.MAGEQ["label"] in text
+    assert "z_fixedlag" in text and "z_prev" in text

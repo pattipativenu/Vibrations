@@ -17,6 +17,7 @@ import soundfile as sf
 from scipy import signal
 from vibrations import calibration as CAL
 from vibrations import controlled as C
+from vibrations import mageq as M
 from vibrations import reconstruct as R
 from vibrations import runs as RN
 from vibrations import scoring as Sc
@@ -100,8 +101,8 @@ def build_wiener_plan(surface: str, cal_dir: str, sw: SW.Plan = SW.Plan(),
     return WienerPlan(cp, cal_dir, frozen, W.sha256_file(frozen), str(pc), precheck_ok, root)
 
 
-def prereg_record(plan: WienerPlan, git: tuple) -> dict:
-    prev = RN.pinned_previous_run()[0]
+def planned_prereg_constants() -> dict:
+    """The pre-registered values that come from code constants (no calibration needed)."""
     return {
         "primary_axis": Sc.PRIMARY_AXIS, "signal_rules": "loopback-pipeline Req 11.5 (a)(b)(c)",
         "gate": W.GATE, "band_hz": list(W.BAND), "lag_search_s": W.LAG_SEARCH_S,
@@ -109,6 +110,14 @@ def prereg_record(plan: WienerPlan, git: tuple) -> dict:
         "welch": {"window": W.WINDOW, "nperseg": W.NPERSEG, "noverlap": W.NOVERLAP,
                   "detrend": W.DETREND},
         "lambda_rule": LAMBDA_RULE, "inverse": INVERSE,
+        "exploratory": {M.NAME: dict(M.MAGEQ)},
+    }
+
+
+def prereg_record(plan: WienerPlan, git: tuple) -> dict:
+    prev = RN.pinned_previous_run()[0]
+    return {
+        **planned_prereg_constants(),
         "frozen_h_sha256": plan.frozen_sha,
         "precheck_file": plan.precheck_file,
         "precheck_sha256": W.sha256_file(plan.precheck_file),
@@ -145,11 +154,7 @@ def verify_prereg(path: str, expected_sha: str, frozen_path: str) -> dict:
     if W.sha256_file(path) != expected_sha:
         raise PreregViolation(f"{path} changed after it was written")
     d = json.load(open(path))
-    now = {"gate": W.GATE, "band_hz": list(W.BAND), "lag_search_s": W.LAG_SEARCH_S,
-           "min_repeat_z": W.MIN_REPEAT_Z, "min_usable_repeats": W.MIN_USABLE_REPEATS,
-           "welch": {"window": W.WINDOW, "nperseg": W.NPERSEG, "noverlap": W.NOVERLAP,
-                     "detrend": W.DETREND},
-           "lambda_rule": LAMBDA_RULE, "primary_axis": Sc.PRIMARY_AXIS,
+    now = {**planned_prereg_constants(),
            "frozen_h_sha256": W.sha256_file(frozen_path) if os.path.exists(frozen_path) else None}
     for k, v in now.items():
         if d.get(k) != v:
@@ -216,6 +221,7 @@ def run_wiener(plan: WienerPlan, hw: tr.Hardware | None = None, root: str | None
         ref_key = "A" if key is None else key
         ref, _ = sf.read(played[ref_key][0])
         cands, lags, fs = W.reconstruct_wiener(t, xyz, ref, fh, params, marks)
+        cands[M.NAME] = M.reconstruct_mageq(t, xyz, fh, params, lags[0].samples)
         extra = {"lag": asdict(lags[0]), "lag_reference": ref_key,
                  "fixed_lag_samples": int(W.fixed_lag_samples(fh, marks)
                                           - int(marks.get("play_start", 0)))}
@@ -230,6 +236,7 @@ def run_wiener(plan: WienerPlan, hw: tr.Hardware | None = None, root: str | None
     }
     out = C.run_controlled(cp, hw, root=root, cache_dir=cache_dir, run=run, log=log,
                            recon_fn=recon_fn, extra_manifest=extra_manifest)
+    _label_mageq(out)
     report = build_report(out, fh)
     text = format_report(out, report)
     RN.update_manifest(out["summary_dir"], report=report, disclosures=[RN.WIENER_DISCLOSURE])
@@ -240,7 +247,52 @@ def run_wiener(plan: WienerPlan, hw: tr.Hardware | None = None, root: str | None
     return out
 
 
+def _label_mageq(out: dict) -> None:
+    """controlled.py labels every non-primary transcript "exploratory only"; z_mageq gets its own
+    Requirement 9.4 label."""
+    for rd in out.get("run_dirs", {}).values():
+        m = RN.read_manifest(rd)
+        tx = m.get("transcripts") or {}
+        if M.NAME in tx:
+            tx[M.NAME]["label"] = M.LABEL
+            RN.update_manifest(rd, transcripts=tx,
+                               candidate_labels={M.NAME: M.LABEL})
+
+
 # ---------------------------------------------------------------- report (diagnostics only)
+Z_VARIANTS = ("z", "z_prev", "z_fixedlag", M.NAME)
+VARIANT_LABELS = {"z": "pre-registered", "z_prev": Sc.EXPLORATORY, "z_fixedlag": Sc.EXPLORATORY,
+                  M.NAME: M.LABEL}
+
+
+def z_variants(out: dict) -> dict:
+    """Per-capture table of the z variants and rules (a)(b)(c) per variant. Only z decides."""
+    labels = ("silent1", "A1", "A2", "silent2", "B")
+    rows, runs = [], []
+    for l in labels:
+        m = RN.read_manifest(out["run_dirs"][l])
+        tx = m.get("transcripts") or {}
+        key = None if l.startswith("silent") else l[0]
+        runs.append({"label": l, "ref_key": key,
+                     "texts": {c: tx.get(c, {}).get("text", "") for c in Z_VARIANTS}})
+        for c in Z_VARIANTS:
+            t = tx.get(c, {})
+            r = {"capture": l, "candidate": c, "label": VARIANT_LABELS[c],
+                 "transcript": t.get("text", ""), "vad_segments": t.get("vad_segments")}
+            if key is None:
+                r["words"] = Sc.word_count(r["transcript"])
+            else:
+                r.update(Sc.score(r["transcript"], Sc.SENTENCES[key],
+                                  Sc.SENTENCES["B" if key == "A" else "A"]))
+            rows.append(r)
+    rules = []
+    for c in Z_VARIANTS:
+        e = Sc.evaluate(runs, c)
+        rules.append({"candidate": c, "label": VARIANT_LABELS[c], "rules": e["rules"],
+                      "meets_rules": not e["not_met"], "not_met": e["not_met"]})
+    return {"rows": rows, "rules": rules}
+
+
 def _capture(rd: str):
     m = RN.read_manifest(rd)
     arr = np.loadtxt(os.path.join(rd, m["sensor"]["csv"]), delimiter=",", skiprows=1, ndmin=2)
@@ -299,6 +351,8 @@ def build_report(out: dict, fh: W.FrozenH) -> dict:
            "a2_sign_flipped_vs_a1_and_b": flipped, "signs": sgn,
            "fixed_lag_samples": {l: ms[l]["fixed_lag_samples"] for l in labels},
            "result": out["result"]}
+    rep["z_variants"] = z_variants(out)
+    rep["z_mageq_gain"] = M.gain_summary(fh)
     if out.get("per_candidate"):
         rep["own_vs_other"] = out["per_candidate"]["z"]["scores"]
         rep["a1_a2_repeat_agreement_norm_wer"] = out.get("repeat_agreement_a1_a2_norm_wer")
@@ -350,6 +404,23 @@ def format_report(out: dict, rep: dict) -> str:
         if "a1_a2_repeat_agreement_norm_wer" in rep:
             L.append(f"  [real] A1/A2 repeat agreement (normalized WER, no threshold): "
                      f"{rep['a1_a2_repeat_agreement_norm_wer']}")
-    L += ["x, y, pc1, z_fixedlag and z_prev are exploratory only and never change the verdict.",
+    if "z_variants" in rep:
+        L.append("z variants (only z decides the verdict):")
+        L.append("  capture | candidate | label | VAD segs | own raw/norm | other raw/norm | "
+                 "silent words | transcript")
+        for r in rep["z_variants"]["rows"]:
+            wer = (f"{r['own_raw']:.3f}/{r['own_norm']:.3f} | {r['other_raw']:.3f}/"
+                   f"{r['other_norm']:.3f} | -" if "own_raw" in r else f"- | - | {r['words']}")
+            L.append(f"  [real] {r['capture']} | {r['candidate']} | {r['label']} | "
+                     f"{r['vad_segments']} | {wer} | {r['transcript']!r}")
+        for r in rep["z_variants"]["rules"]:
+            L.append(f"  [real] rules (a)(b)(c) on {r['candidate']} ({r['label']}): "
+                     f"{r['rules']}; not met {r['not_met']}")
+        g = rep["z_mageq_gain"]
+        L.append(f"  [real] z_mageq gain over the band: min {g['min_db']:+.1f} dB, max "
+                 f"{g['max_db']:+.1f} dB, {g['n_at_cap']} of {g['n_bins']} bins at the "
+                 f"+{g['cap_db']:g} dB cap; |Frozen_H| can be biased low where chirp repeats "
+                 "align poorly, which raises this gain (UNVERIFIED)")
+    L += ["x, y, pc1, z_fixedlag, z_prev and z_mageq are exploratory only and never change the verdict.",
           PHASE_NOTE, SESSION_NOTE, VERDICT_NOTE, LABEL_NOTE]
     return "\n".join(L)

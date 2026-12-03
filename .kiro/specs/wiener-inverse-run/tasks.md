@@ -179,4 +179,19 @@ volume 100, same sentences, same bed/fan surface text, laptop not moved). The co
 - [ ] 7. Final checkpoint: hand over to the user (no playback by any task)
   - [x] 7.1 Update `docs/PROJECT.md` and `.kiro/steering/structure.md` (module list), record the open decisions and the order of runs
   - [x] 7.2 Run `uv run pytest`; commit only if it exits 0
-  - [ ] 7.3 **Stop.** Report the commands the user runs, in this order, each with `--i-am-hands-off` and the same bed/fan surface text: `calibrate`, then `wiener-run`. State that no task ran either. Do not run them
+- [ ] 8. Exploratory magnitude-only candidate `z_mageq` (Requirement 9, D9; fake hardware only)
+  - [x] 8.1 Write the failing tests first (`tests/test_mageq.py`, additions to `tests/test_wiener_run.py` and `tests/test_wiener_freeze.py`)
+    - Flat |H| leaves an in-band signal unchanged (1e-2 relative RMS); gain never exceeds +20 dB and is at least 0 dB in band; phase unchanged (117 Hz tone within 1 degree); output zero outside the band
+    - Smoothing is the centred 5-bin RMS of |Frozen_H|; reference is its band maximum; a zero bin takes the cap
+    - `prereg.json` contains the z_mageq settings; any difference refuses reconstruction
+    - z_mageq is written, hashed and transcribed in every capture, labelled exploratory; the verdict uses z only
+    - The report has the z-variants table (z, z_prev, z_fixedlag, z_mageq)
+    - `freeze` prints the z_mageq gain range (min, max dB over the band, bins at the cap), report-only
+    - Run them and record that they fail
+    - _Requirements: 9.1-9.6_
+  - [x] 8.2 Implement `src/vibrations/mageq.py`, the `wiener_run.recon_fn` wiring, the prereg fields, the report table and the `freeze` gain line; wiener.py, wiener_precheck.py, reconstruct.py and controlled.py untouched
+    - _Requirements: 9.1-9.6_
+  - [x] 8.3 Run the full suite; commit only if pytest exits 0
+    - **Property 12**, **Property 13**
+  - [ ] 8.4 Confirm `precheck_ok` is still true and show the planned prereg fields with z_mageq, without calibration or playback
+  - [ ] 7.3 (after task 8) **Stop.** Report the commands the user runs, in this order, each with `--i-am-hands-off` and the same bed/fan surface text: `calibrate`, then `wiener-run`. State that no task ran either. Do not run them

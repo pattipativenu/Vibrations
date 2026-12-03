@@ -71,6 +71,11 @@ def run_freeze(cal_dir: str, log=print) -> int:
         log(f"bin {f:3.0f} Hz  C {c:.3f}{'  (>= gate)' if c >= W.GATE else ''}")
     share = float(np.mean(fh.C[m] >= W.GATE))
     log(f"share of bins with C >= 0.5: {share:.3f} ({int((fh.C[m] >= W.GATE).sum())} of {int(m.sum())})")
+    from vibrations import mageq as M
+    g = M.gain_summary(fh)
+    log(f"z_mageq gain (exploratory, report-only): min {g['min_db']:+.1f} dB, max "
+        f"{g['max_db']:+.1f} dB, {g['n_at_cap']} of {g['n_bins']} bins at the "
+        f"+{g['cap_db']:g} dB cap")
     log(f"gate stays {W.GATE}; nothing here is tuned. You decide whether to continue; "
         "wiener-run is not started by freeze.")
     return 0

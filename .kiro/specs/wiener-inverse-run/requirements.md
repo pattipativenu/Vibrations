@@ -226,6 +226,33 @@ that the result can be read with its timing and stability caveats.
    observed"); it stands as its own run.
 5. THE report SHALL state, with the one-variable statement: "A Calibration_Capture was taken before the speech runs. The surface text is identical to the Previous_Real_Run's recorded text; placement beyond that text was not logged, so unchanged placement is the user's statement, UNVERIFIED."
 
+### Requirement 9: Exploratory magnitude-only candidate z_mageq
+
+**User Story:** As the project owner, I want a magnitude-only equalized z reported beside the
+pre-registered z, so that the effect of equalization can be seen without changing the verdict.
+
+#### Acceptance Criteria
+
+1. THE system SHALL produce an exploratory candidate `z_mageq` from the same z segment as z (cut at
+   the same matched-filter lag; supervised alignment, as disclosed). In 81.25-148.75 Hz its STFT
+   (Hann, nperseg 805, noverlap 402) SHALL be multiplied by a real, non-negative gain G(f). Outside
+   that band the STFT SHALL be set to zero. The phase SHALL NOT be changed. No coherence gate and no
+   Lambda_Rule SHALL be applied. The existing inverse shift (-s) and 40x speed-up SHALL follow.
+2. G(f) SHALL be min(H_ref / |H_s(f)|, 10), where |H_s| is the magnitude of Frozen_H smoothed by a
+   centred 5-bin RMS on the Frozen_H grid (about 5 Hz), and H_ref is the maximum of |H_s| over
+   81.25-148.75 Hz. G therefore lies between 0 dB and +20 dB in the band. Bins with low coherence
+   SHALL receive this gain, not zero.
+3. THE z_mageq settings (smoothing, cap, reference, band, no gate, no lambda, phase unchanged,
+   alignment, label) SHALL be written to prereg.json before the first speech playback. IF any of
+   them differs at reconstruction, THEN THE system SHALL refuse reconstruction (as Requirement 4.4).
+4. z_mageq SHALL be labelled "exploratory, magnitude-only; not the pre-registered z" and SHALL NOT
+   enter the verdict, which SHALL use z (Wiener) only.
+5. THE report SHALL show z_mageq in one table with z (primary, for reference), z_prev and z_fixedlag:
+   per capture, the VAD-on transcript, VAD segment count, own and other WER (raw and normalized) for
+   sentence runs, and word count for silent runs.
+6. THE z_mageq settings SHALL NOT be retuned after transcripts are seen, and Frozen_H SHALL NOT be
+   re-estimated for it.
+
 ## Out of scope (to confirm)
 
 - Moving the laptop to a rigid desk: a separate future run, one variable at a time.

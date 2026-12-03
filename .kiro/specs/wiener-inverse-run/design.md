@@ -26,7 +26,7 @@ Reused unchanged: `tone_response` (`Capture`, `Hardware`, `audio_state`, `check_
 `scripts/posthoc_controlled_analysis.py` stays unchanged as a record; its matched-filter and spectra
 logic is ported once into `wiener.py`.
 
-## Decisions (D1-D8 approved; D7, D8 and R1 amended by the user)
+## Decisions (D1-D9 approved; D7, D8 and R1 amended by the user)
 
 - **D1 (clarifies Req 6.1): the precheck simulates its own calibration.** The 0.5 gate needs
   coherence values, and "does not use Frozen_H" leaves none. The precheck therefore passes a simulated
@@ -77,6 +77,34 @@ logic is ported once into `wiener.py`.
   relative to their own `play_start` marks), which uses no speech information. `z_fixedlag` is
   exploratory only, is labelled "exploratory only", is listed in the manifest, and never enters the
   verdict. The verdict stays on `z` (matched-filter lag).
+
+- **D9 (approved): exploratory magnitude-only candidate `z_mageq` (Requirement 9).** |H_s| is the
+  centred 5-bin RMS of |Frozen_H| on its own grid (bins about 1.0 Hz at the measured rate, so about
+  5 Hz), computed on the full grid so band-edge bins use neighbours inside the 78-152 Hz chirp range.
+  G = min(H_ref/|H_s|, 10) in 81.25-148.75 Hz, 0 outside; H_ref = max of |H_s| in the band, so the
+  strongest bin gets 0 dB and no bin gets more than +20 dB. H_ref is taken on the frozen-H grid;
+  G is floored at 0 dB, which only matters for STFT bins that fall between grid bins at the band
+  edges. Output is renormalized to peak 0.9, so
+  only the shape of G matters. G is real, so STFT phase is unchanged. It uses no coherence, no lambda,
+  no H phase and no speech-run spectrum. Cut: the same `z0 = max(0, lag)` as z. Alternatives
+  considered: (a) |H|/sqrt(C) = sqrt(Pyy/Pxx), which does not depend on how well the chirp repeats
+  align with each other but is inflated where noise dominates; (b) a median reference, which allows
+  attenuation below 0 dB and moves where the cap acts. Chosen: |Frozen_H| itself, so z and z_mageq
+  share the same |H| and differ only in gate, lambda and phase.
+  - **Where lag error enters.** In the speech runs the matched-filter lag only sets where the z cut
+    starts; `wiener_z` and the z_mageq gain are fixed filters built from Frozen_H, so a speech-run
+    lag error does not change either filter. Lag error does affect the estimation of H: each chirp
+    repeat is aligned by an integer-sample lag before `Pxy` and `Pxx` are averaged, so a phase error
+    of up to `pi f / fs` (about 33 degrees at 148.75 Hz) and a misalignment-driven low `|Pxy|` can
+    enter H and its coherence.
+  - **Bias disclosure.** |Frozen_H| = |mean Pxy| / mean Pxx can be biased low where the repeats are
+    poorly aligned with each other (their cross-spectra partly cancel). A low |H_s| raises z_mageq's
+    gain at that bin, up to the +20 dB cap. This is one more reason z_mageq is exploratory only.
+  - **Tone-sweep wording.** The phase-0 tone-sweep values (`docs/phase0/tone_sweep_report.md`) are
+    SNR above the local noise floor, not |H|. Read that way, the z column at peak 0.9 spans about
+    25.9 dB from 60 Hz (+11.4) to 100 Hz (+37.3), about 8.5 dB over the 80-140 Hz tones, and about
+    18.4 dB if the 150 Hz tone (+18.9) is included. No statement here treats them as a measured
+    transfer-function tilt; the first measured |H| is the one `freeze` reports.
 
 ## Architecture
 
@@ -231,6 +259,43 @@ END
 still matches the hash recorded before the run, and whose outcome is a pass. It never reads the sweep
 file.
 
+### `src/vibrations/mageq.py` (new; exploratory, Requirement 9)
+
+```python
+MAGEQ = {"name": "z_mageq", "smoothing_bins": 5,
+         "smoothing": "centred RMS of |H| on the frozen-H grid (~5 Hz)",
+         "reference": "max of smoothed |H| over the band", "cap_db": 20.0,
+         "band_hz": [81.25, 148.75], "coherence_gate": None, "lambda": None,
+         "phase": "unchanged", "alignment": "same matched-filter lag as z",
+         "label": "exploratory, magnitude-only; not the pre-registered z"}
+def smoothed_mag(fh: W.FrozenH) -> np.ndarray: ...
+def mageq_gain(fh: W.FrozenH, f: np.ndarray) -> np.ndarray: ...   # real; 0 outside band, 1..10 inside
+def gain_summary(fh: W.FrozenH) -> dict: ...   # min/max dB over the band, bins at the cap (freeze report)
+def mageq_z(y: np.ndarray, fs: float, fh: W.FrozenH) -> np.ndarray: ...
+def reconstruct_mageq(t, xyz, fh, p: R.ReconParams, lag_samples: int) -> np.ndarray: ...
+```
+
+The band comes from `W.BAND` and the STFT from wiener.py's own helpers (imported, not edited), so the
+settings match z by construction. The same Butterworth pre-filter as `wiener_z` is applied before the
+STFT. The shift and speed-up call `R.reconstruct` on a z-only column with `sweep_bandlimit=False`, as
+`reconstruct_wiener` does for z. wiener.py, wiener_precheck.py and reconstruct.py are not edited, so
+the precheck source hashes and `precheck_ok` are unchanged. The precheck does not cover z_mageq; it
+gates z only.
+
+Wiring: `wiener_run.recon_fn` adds `cands["z_mageq"]` using the lag returned by `reconstruct_wiener`.
+`controlled.run_controlled` already writes, hashes and transcribes every candidate that `recon_fn`
+returns, so controlled.py needs no change. `freeze` also prints the z_mageq gain range (min and max dB
+over the band, and the number of bins at the +20 dB cap), report-only.
+
+prereg.json gains `"exploratory": {"z_mageq": MAGEQ}`; `verify_prereg` compares it with
+`mageq.MAGEQ` and raises `PreregViolation` on any difference.
+
+Report: a new table "z variants (only z decides the verdict)", rows capture x {z (pre-registered),
+z_prev, z_fixedlag, z_mageq}, columns VAD segments, transcript, own/other WER raw and normalized
+(sentence runs) or word count (silent runs), plus rules (a)(b)(c) per variant labelled exploratory.
+Before this change x, y, pc1, z_fixedlag and z_prev transcripts were only in each capture's manifest
+and the report named them in one line.
+
 ### Extensions to existing modules
 
 - `runs.py`: `RunVariables` gains `reconstruction: str = "band-limit-and-shift"` (last field, defaulted,
@@ -261,6 +326,7 @@ Calibration manifest (`kind: "calibration"`): `stimulus` (path, sha256, f0, f1, 
   "primary_axis": "z", "signal_rules": "loopback-pipeline Req 11.5 (a)(b)(c)",
   "gate": 0.5, "band_hz": [81.25, 148.75], "lag_search_s": 3.0,
   "min_repeat_z": 8, "min_usable_repeats": 3,
+  "exploratory": {"z_mageq": {"smoothing_bins": 5, "cap_db": 20.0, "...": "mageq.MAGEQ, all fields"}},
   "welch": {"window": "hann", "nperseg": 805, "noverlap": 402, "detrend": "linear"},
   "lambda_rule": "silent calibration segment PSD / Played_WAV PSD; silent runs use sentence A's",
   "inverse": "STFT-domain Wiener on z only; x, y, pc1 previous reconstruction",
@@ -290,6 +356,8 @@ placeholders until a run writes them.
 | Chirp repeat lag at the edge of +-3000 ms, or repeat correlation z-score below `MIN_REPEAT_Z` (8) | Repeat flagged in the manifest and excluded from the average, with the exclusion recorded; fewer than 3 usable repeats refuse the freeze |
 | Wrong output device, muted, volume unreadable, no sensor samples, rate out of tolerance | Same aborts as the controlled run; capture stopped, volume restored |
 | Real `Hardware` under pytest | `RealHardwareInTests` (existing guard) |
+| Smoothed |H| is 0 at a bin (z_mageq) | Gain takes the cap (+20 dB); no division by zero |
+| z_mageq settings in `prereg.json` differ from `mageq.MAGEQ` at reconstruction | `PreregViolation`; reconstruction refused (Req 9.3) |
 
 **Design edit (MIN_REPEAT_Z 5 -> 8).** The z-score floor is 8, raised from the first proposal of 5 on
 fake data, before any real calibration data existed. Reason: the earlier matched-filter z-scores were
@@ -368,6 +436,19 @@ plan and the gate unchanged.
 
 **Validates: Requirements 6.2, 6.3**
 
+### Property 12: z_mageq gain bounds and phase
+G is real; it is 0 outside 81.25-148.75 Hz and between 1 and 10 (0 to +20 dB) inside. With flat |H|,
+an in-band multitone comes out within 1e-2 relative RMS of the input; a 117 Hz tone keeps its phase
+within 1 degree and its amplitude scales by G.
+
+**Validates: Requirements 9.1, 9.2**
+
+### Property 13: z_mageq is exploratory only
+The verdict is unchanged when only z_mageq transcripts change; editing any z_mageq field in
+`prereg.json` refuses reconstruction.
+
+**Validates: Requirements 9.3, 9.4**
+
 ## Testing Strategy
 
 - Fake hardware only (`Hardware` guard); no `afplay`, sensor or real Whisper in unit tests. Whisper is
@@ -391,6 +472,8 @@ plan and the gate unchanged.
 | STFT-domain inverse matches the post-hoc whole-FFT results | UNVERIFIED (D2) | Precheck, then the run |
 | Fixed-lag alignment (no speech information) reaches the matched-filter result | UNVERIFIED | `z_fixedlag`, exploratory only |
 | Bed and fan effects | UNVERIFIED, not varied | A later one-variable run |
+| |Frozen_H| is unbiased where chirp repeats align poorly | UNVERIFIED; can be biased low, raising z_mageq gain up to +20 dB | `freeze` repeat lags and gain range (D9) |
+| Magnitude-only equalization helps transcription | UNVERIFIED | z_mageq, exploratory only |
 | Success on one session | Not proof of a general method | Req 8.2 |
 
 ## Requirements covered outside the properties
@@ -404,4 +487,5 @@ plan and the gate unchanged.
 | 3.4 | Preconditions, volume restore, validity checks and provenance come from `controlled.run_controlled` unchanged |
 | 4.3 | Lambda rule in `wiener.lambda_of` and `prereg.json` |
 | 7.1-7.4 | Report section: per-capture `Lag` fields (signed correlation, lag, z-score, 95% width, envelope lag), A1/B nulls on silent runs, 1 Hz calibration coherence, A1-vs-A2 coherence, A2 sign. None of these changes the verdict |
+| 9.5, 9.6 | z-variants report table; MAGEQ constants pre-registered, never retuned (D9) |
 | 8.1-8.4 | Fixed report strings: coarse phase (95% width 12.42 ms, bound `pi f / fs` = 33 deg at 148.75 Hz), one session, real vs simulated labels, no change to the controlled-run verdict |

@@ -133,3 +133,18 @@ def test_cli_registers_freeze_subcommand(monkeypatch):
 
 def test_min_repeat_z_is_8():
     assert W.MIN_REPEAT_Z == 8.0 and W.MIN_USABLE_REPEATS == 3 and W.GATE == 0.5
+
+
+def test_freeze_prints_z_mageq_gain_range_report_only(tmp_path, capsys, no_hardware):
+    from vibrations import mageq as M
+    d, _ = make_cal_dir(tmp_path)
+    rc, out = run_cli(d, capsys)
+    assert rc == 0
+    fh = W.load_frozen_h(os.path.join(d, "frozen_h.npz"))
+    s = M.gain_summary(fh)
+    line = [ln for ln in out.splitlines() if ln.startswith("z_mageq gain")]
+    assert len(line) == 1
+    ln = line[0]
+    assert f"min {s['min_db']:+.1f} dB" in ln and f"max {s['max_db']:+.1f} dB" in ln
+    assert f"{s['n_at_cap']} of {s['n_bins']} bins at the +20 dB cap" in ln
+    assert "report-only" in ln and "exploratory" in ln
