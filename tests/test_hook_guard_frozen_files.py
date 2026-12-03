@@ -6,6 +6,8 @@ from hook_helpers import run_hook, tool_payload, write_payload
 SCRIPT = "guard_frozen_files.py"
 
 BLOCKED = [
+    "frozen_h_sc.npz",
+    "runs/loopback/20261204_100000_000000_calibration/frozen_h_sc.npz",
     "frozen_h.npz",
     "runs/loopback/20261203_163416_110278_calibration/frozen_h.npz",
     "prereg.json",

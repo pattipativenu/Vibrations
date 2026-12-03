@@ -1,6 +1,6 @@
 """guard-frozen-files (PreToolUse, matcher write): block writes to pre-registered inputs.
 
-Purpose: protect frozen_h.npz, every prereg.json, everything under runs/, and the three
+Purpose: protect frozen_h.npz, frozen_h_sc.npz, every prereg.json, everything under runs/, and the three
 source files whose hashes the precheck records.
 Usage: Kiro runs `python3 scripts/hooks/guard_frozen_files.py` with the tool call as JSON on stdin.
 Exit 2 (reason on stderr) blocks the write; exit 0 allows it.
@@ -14,7 +14,7 @@ from pathlib import Path
 
 from hooklib import project_root, read_payload, tool_input
 
-FROZEN_NAMES = {"frozen_h.npz", "prereg.json"}
+FROZEN_NAMES = {"frozen_h.npz", "frozen_h_sc.npz", "prereg.json"}
 FROZEN_SOURCES = {
     "src/vibrations/wiener.py",
     "src/vibrations/wiener_precheck.py",
