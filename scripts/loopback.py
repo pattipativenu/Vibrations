@@ -19,6 +19,11 @@ from vibrations import tone_response as tr
 
 
 def cmd_controlled(args) -> int:
+    if not args.i_am_hands_off:
+        print("This plays audio and captures for about 8 minutes and is the decision test.\n"
+              "Set Do Not Disturb, stay hands off, then pass --i-am-hands-off to start.",
+              file=sys.stderr)
+        return 5
     try:
         plan = C.build_plan(args.surface, SW.Plan(wpm=args.wpm))
     except RN.PlanRefused as e:
@@ -72,6 +77,8 @@ def main() -> int:
     p = sub.add_parser("controlled")
     p.add_argument("--surface", required=True)
     p.add_argument("--wpm", type=int, default=170)
+    p.add_argument("--i-am-hands-off", action="store_true",
+                   help="required to start playback: confirms Do Not Disturb and hands off")
     args = ap.parse_args()
     if args.cmd == "swcontrol":
         return cmd_swcontrol(args)
