@@ -38,3 +38,11 @@ Earlier result being explained: the unshifted 40x slice (`runs/slice/`, volume 1
 - No-playback check: tabulate 2f/3f levels vs amplitude from the two saved sweeps.
 - Software check: add a chosen saturation curve to the simulated capture and rerun the software control, labelled simulated / chosen.
 - Real run: changes Playback_Peak or Playback_Volume only.
+
+## (vi) Learned reconstruction (not tested)
+
+Published work maps accelerometer/IMU signals to speech with trained models rather than a
+hand-built inverse: AccelEve, AccEar, VibSpeech and similar (speaker/phone IMU speech
+eavesdropping). Not implemented or tested here. It would need a training corpus of
+(played audio, sensor capture) pairs on this device and is a larger effort than the signal-
+processing reconstruction in this project. Listed as a direction, UNVERIFIED, no claim made.
