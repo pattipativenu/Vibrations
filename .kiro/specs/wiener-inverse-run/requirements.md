@@ -188,6 +188,12 @@ audio is played, so that playback time is not spent on an inverse that fails eve
 6. THE Software_Precheck SHALL include a negative control: pure noise passed through the same
    inverse, gate and Lambda_Rule SHALL NOT meet the Signal_Rules on z.
 7. IF the negative control meets the Signal_Rules, THEN THE Software_Precheck SHALL count as failed.
+8. THE Software_Precheck noise source SHALL be the silent1 and silent2 z traces of the
+   Previous_Real_Run, listed by exact path in the saved precheck file before the precheck runs. In
+   the Software_Precheck only, THE Lambda_Rule numerator SHALL be that precheck noise; the real
+   run's Lambda_Rule numerator remains the Calibration_Capture silent segment (Requirements 1.5
+   and 4.7). THE Software_Precheck output SHALL be labelled "simulated; noise from saved silent
+   captures, not the calibration silent segment".
 
 ### Requirement 7: Diagnostics (not gates)
 
