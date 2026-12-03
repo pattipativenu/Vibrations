@@ -148,8 +148,8 @@ volume 100, same sentences, same bed/fan surface text, laptop not moved). The co
   - [x] 5a.3 Run the full suite; commit only if pytest exits 0
   - [ ] 5a.4 **Checkpoint: stop for the user after the user's calibration run and `freeze`.** The user decides whether to continue to `wiener-run`
 
-- [ ] 6. Speech-run plumbing (only after checkpoint 1 is approved; fake hardware only)
-  - [ ] 6.1 Write the failing tests first (`tests/test_wiener_run.py`)
+- [x] 6. Speech-run plumbing (only after checkpoint 1 is approved; fake hardware only)
+  - [x] 6.1 Write the failing tests first (`tests/test_wiener_run.py`)
     - `prereg.json` is written before the first `play`, holds gate, band, lag window, `min_repeat_z` (8), `min_usable_repeats` (3), Welch settings, lambda rule, inverse description, the frozen-H, precheck and pinned-run hashes, the git commit and dirty flag; it is re-verified before every reconstruction; changing the gate, band, lambda rule or lag window afterward makes reconstruction refuse
     - No `play` unless the precheck pass, the frozen H, a calibration with matching surface, volume and peak, the pre-registration and the one-variable check all hold
     - The one-variable plan changes only `reconstruction` against the pinned run, and the disclosure is in every manifest
@@ -160,23 +160,23 @@ volume 100, same sentences, same bed/fan surface text, laptop not moved). The co
     - `wiener-run` refuses without a saved `frozen_h.npz` whose sha256 matches the one in `prereg.json`
     - Run them and record that they fail
     - _Requirements: 2.4, 3.1, 3.3, 3.4, 4.4, 4.6, 5.1, 5.2, 5.3, 5.4, 7.1, 7.2, 7.3, 7.4, 8.1, 8.2, 8.3, 8.4, 8.5_
-  - [ ] 6.2 Extend `controlled.py` (`ControlledPlan.reconstruction`, optional `recon_fn`, pinned previous run, disclosures) and add `prereg` and `report` code
+  - [x] 6.2 Extend `controlled.py` (optional `recon_fn` and `extra_manifest`; the reconstruction variable lives in `RunVariables`, not a new `ControlledPlan` field) and add `src/vibrations/wiener_run.py` (pinned previous run, disclosures, `prereg`, `report`)
     - The existing controlled-run behaviour and tests are unchanged when `recon_fn` is not given
     - _Requirements: 3.1, 3.3, 3.4, 4.4, 5.1, 5.2, 5.3, 5.4, 7.1, 7.2, 7.3, 7.4_
-  - [ ] 6.3 Add the `calibrate` and `wiener-run` subcommands to `scripts/loopback.py`
+  - [x] 6.3 Add the `calibrate` and `wiener-run` subcommands to `scripts/loopback.py`
     - Both require `--i-am-hands-off`, refuse placeholder surfaces, support `--dry-run`, and refuse without their prerequisites
     - Tested in-process only with recorders that raise on any hardware access
     - _Requirements: 1.3, 2.4, 3.2, 6.3_
-  - [ ] 6.4 Example tests
+  - [x] 6.4 Example tests
     - **Property 8: No playback without the prerequisites**
     - **Validates: Requirements 1.3, 2.4, 6.3**
     - **Property 9: Pre-registration is immutable**
     - **Validates: Requirements 4.4, 5.2**
     - **Property 10: Provenance and scoring**
     - **Validates: Requirements 4.2, 4.5, 5.1, 5.3, 5.4**
-  - [ ] 6.5 Run the full suite; commit only if pytest exits 0
+  - [x] 6.5 Run the full suite; commit only if pytest exits 0
 
 - [ ] 7. Final checkpoint: hand over to the user (no playback by any task)
-  - [ ] 7.1 Update `docs/PROJECT.md` and `.kiro/steering/structure.md` (module list), record the open decisions and the order of runs
-  - [ ] 7.2 Run `uv run pytest`; commit only if it exits 0
+  - [x] 7.1 Update `docs/PROJECT.md` and `.kiro/steering/structure.md` (module list), record the open decisions and the order of runs
+  - [x] 7.2 Run `uv run pytest`; commit only if it exits 0
   - [ ] 7.3 **Stop.** Report the commands the user runs, in this order, each with `--i-am-hands-off` and the same bed/fan surface text: `calibrate`, then `wiener-run`. State that no task ran either. Do not run them

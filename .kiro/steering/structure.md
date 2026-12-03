@@ -19,6 +19,13 @@ runs/ models/ third_party/ cache/ .venv/   git-ignored
 ## Module plan (spec `loopback-pipeline`)
 `slow`, `capture`, `reconstruct`, `transcribe`, `wer`, `cli`.
 
+## Modules added by spec `wiener-inverse-run` (all in `src/vibrations/`)
+`wiener` (alignment, frozen H, lambda, Wiener inverse), `calibration` (chirp capture, plays),
+`wiener_precheck` (software only), `freeze` (compute only), `wiener_run` (pre-registration, speech-run
+plan, report). `controlled` gained an optional `recon_fn`. CLI: `scripts/loopback.py` subcommands
+`wiener-precheck`, `calibrate`, `freeze`, `wiener-run`. Do not edit `wiener.py`, `wiener_precheck.py`
+or `reconstruct.py` after a saved precheck pass: their SHA-256 are recorded in it, and an edit makes
+`precheck_ok` false until the precheck is rerun as a new attempt.
 ## Rules
 - Extend existing modules. Do not create duplicates of a module or script.
 - Port working logic from `scripts/slice.py` into `src/vibrations/` instead of rewriting it in a second place.

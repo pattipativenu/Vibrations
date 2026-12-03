@@ -80,14 +80,19 @@ def _std_mg(a: np.ndarray) -> dict:
 
 def run_controlled(plan: ControlledPlan, hw: tr.Hardware | None = None,
                    root: str = RN.ROOT, cache_dir: str = S.CACHE_DIR,
-                   run: Callable = subprocess.run, log: Callable[[str], None] = print) -> dict:
+                   run: Callable = subprocess.run, log: Callable[[str], None] = print,
+                   recon_fn: Callable | None = None, extra_manifest: dict | None = None) -> dict:
+    """`recon_fn(label, key, t, xyz, marks, params, played) -> (cands, extra_manifest, fs)`
+    replaces the reconstruction (wiener-inverse-run). Only wiener_run passes it, after its own
+    pinned-previous-run and one-variable checks; without it the behaviour is unchanged."""
     hw = hw or tr.Hardware()   # raises RealHardwareInTests under pytest, before any check or play
     # Checks repeated here so no caller can reach play without them.
     if plan.sw.factor != S.FACTOR:
         raise RN.PlanRefused("controlled run must use 40x")
-    prev_path, prev_rv, _ = RN.previous_real_run(root, RN.SLICE_ROOT if root == RN.ROOT
-                                                 else os.path.join(root, "..", "slice"))
-    RN.check_one_variable(prev_rv, plan.run_variables)
+    if recon_fn is None:
+        prev_path, prev_rv, _ = RN.previous_real_run(root, RN.SLICE_ROOT if root == RN.ROOT
+                                                     else os.path.join(root, "..", "slice"))
+        RN.check_one_variable(prev_rv, plan.run_variables)
     ok, why = SW.gate_ok(plan.sw, root, cache_dir, run)
     if not ok:
         raise GateClosed(why)
@@ -107,12 +112,12 @@ def run_controlled(plan: ControlledPlan, hw: tr.Hardware | None = None,
     results, run_dirs = [], {}
     for label, key in ORDER:
         results.append(_one_run(label, key, plan, hw, played, s, params, sentences, cfg, root,
-                                run, log, run_dirs))
+                                run, log, run_dirs, recon_fn, extra_manifest))
     return _summary(plan, results, run_dirs, root, log)
 
 
 def _one_run(label, key, plan, hw, played, s, params, sentences, cfg, root, run, log,
-             run_dirs):
+             run_dirs, recon_fn=None, extra_manifest=None):
     from vibrations import transcribe as T
     rd = RN.new_run_dir(label, "real", root=root)
     run_dirs[label] = rd
@@ -130,6 +135,8 @@ def _one_run(label, key, plan, hw, played, s, params, sentences, cfg, root, run,
         unverified=list(plan.previous_notes) + list(plan.change.get("notes", [])),
         factor_approval="default 40x", normalization_rule=Sc.NORMALIZATION_RULE,
         scope=SCOPE, model=hw.model())
+    if extra_manifest:
+        RN.update_manifest(rd, **extra_manifest)
     timings = {}
     before = hw.audio_state()
     tr.check_playback_preconditions(before)
@@ -180,26 +187,33 @@ def _one_run(label, key, plan, hw, played, s, params, sentences, cfg, root, run,
         return {"label": label, "ref_key": key, "invalid": problem}
     a, b = marks["play_start"], marks["play_end"]
     t1 = time.time()
-    cands, fs = R.reconstruct(arr[a:b, 0], arr[a:b, 1:4], params)
+    if recon_fn is None:
+        cands, fs = R.reconstruct(arr[a:b, 0], arr[a:b, 1:4], params)
+    else:
+        cands, extra, fs = recon_fn(label, key, arr[a:b, 0], arr[a:b, 1:4], marks, params,
+                                    played)
+        RN.update_manifest(rd, **extra)
+    names = tuple(cands) if recon_fn is not None else R.CANDIDATES
     R.write_recon(rd, label, cands, params)
     timings["reconstruct_s"] = round(time.time() - t1, 2)
     m = RN.read_manifest(rd)
     tx, texts = {}, {}
     t2 = time.time()
-    for c in R.CANDIDATES:
+    for c in names:
         p = os.path.join(rd, m["recon"][f"{label}_{c}"]["path"])
         tx[c] = T.transcribe(p, rd, vad=True, run=run)
-        tx[c]["label"] = "primary" if c == plan.primary_axis else "diagnostic candidate"
+        tx[c]["label"] = ("primary" if c == plan.primary_axis else
+                          "diagnostic candidate" if recon_fn is None else Sc.EXPLORATORY)
         texts[c] = tx[c]["text"]
     pz = os.path.join(rd, m["recon"][f"{label}_{plan.primary_axis}"]["path"])
     vad_off = T.transcribe(pz, rd, vad=False, run=run)
     timings["transcribe_s"] = round(time.time() - t2, 2)
     wer = ({c: Sc.score(texts[c], sentences[key], sentences["B" if key == "A" else "A"])
-            for c in R.CANDIDATES} if key else None)
+            for c in names} if key else None)
     RN.update_manifest(
         rd, sensor=dict(sensor, fs_hz=fs), transcripts=tx,
         transcript_vad_off_diagnostic=vad_off, wer=wer,
-        silent_words=({c: Sc.word_count(texts[c]) for c in R.CANDIDATES}
+        silent_words=({c: Sc.word_count(texts[c]) for c in names}
                       if key is None else None), timings_s=timings)
     RN.set_status(rd, RN.STATUS_COMPLETE)
     log(f"  {label} [real] z: vad={tx['z']['vad_segments']} text={texts['z']!r}")

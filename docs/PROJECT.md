@@ -58,3 +58,19 @@ external speaker, different volume/placement.
   not approved). Tone sweep at 0.9 and 0.3 done; report in `docs/phase0/tone_sweep_report.md`.
   The thin slice with controls is still the only pass/fail test. 153 tests pass.
 - `loopback-pipeline` and `replay-dashboard`: not started.
+
+## wiener-inverse-run (2026-12-03)
+One new variable: z reconstruction by a coherence-gated Wiener inverse, H from a separate chirp calibration.
+Playback otherwise identical to the pinned controlled run (`runs/loopback/20261203_123258_703669_controlled_summary`,
+verdict "no signal observed", unchanged by this work). Spec: `.kiro/specs/wiener-inverse-run/`.
+- Status: tasks 1-6 done with fake hardware only; no task ran `calibrate`, `wiener-run` or any playback.
+- Software precheck: one attempt, `runs/loopback/wiener_precheck/gate_20261203_135435_354455.json`, passed at +10 dB
+  and in the non-gating sweep at +5, 0, -5 dB. Simulated: a code-path check, not evidence about the real channel.
+- Pre-registered constants: gate 0.5; band 81.25-148.75 Hz; Welch/STFT Hann 805/402, linear detrend; lag window +-3000 ms;
+  lambda = calibration silent PSD (>= 20 s) / Played_WAV PSD; precheck SNR +10 dB; `MIN_REPEAT_Z` = 8 (raised from 5 on fake
+  data before any real calibration data), at least 3 usable repeats.
+- Run order (user, `--i-am-hands-off`): `calibrate`, then `freeze <dir>` (compute only; user decides), then `wiener-run`.
+- Open: `MIN_REPEAT_Z` and `MIN_USABLE_REPEATS` comments in `wiener.py` still say "proposed"; editing the file would
+  invalidate the precheck hash, so the comment stays until a deliberate precheck rerun.
+- UNVERIFIED: placement unchanged from the previous run (user's statement); H stable between calibration and speech runs;
+  cause of A2's sign flip in the post-hoc analysis; STFT-domain inverse vs the post-hoc whole-FFT results.

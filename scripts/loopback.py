@@ -8,6 +8,10 @@ Usage:
   uv run python scripts/loopback.py freeze <calibration_dir>
       Compute only. Estimates and saves <calibration_dir>/frozen_h.npz and reports lags,
       coherence per 1 Hz bin and the share of bins with C >= 0.5. Plays nothing.
+  uv run python scripts/loopback.py calibrate --surface "<pinned text>" --i-am-hands-off
+  uv run python scripts/loopback.py wiener-run --surface "<pinned text>" --calibration-dir <dir> --i-am-hands-off
+      Wiener-inverse experiment (spec wiener-inverse-run). Both play and are run by the user only;
+      both support --dry-run and refuse a surface that differs from the Previous_Real_Run's text.
   uv run python scripts/loopback.py controlled --surface "desk, lid open, on its feet" --i-am-hands-off
       Real controlled run: plays audio for about 8 minutes and is the decision test. Run by the
       user only (requires --i-am-hands-off). Refuses a placeholder surface such as "<text>".
@@ -17,6 +21,7 @@ Usage:
 import argparse
 import sys
 
+from vibrations import calibration as CAL
 from vibrations import controlled as C
 from vibrations import runs as RN
 from vibrations import source as S
@@ -119,6 +124,99 @@ def cmd_freeze(args) -> int:
     from vibrations import freeze as FZ
     print("COMPUTE ONLY. No playback, no sensor, no hardware.")
     return FZ.run_freeze(args.calibration_dir)
+def _wiener_refusals(args) -> int | None:
+    """Shared by calibrate and wiener-run: hands-off flag, placeholder surface."""
+    if not args.i_am_hands_off and not args.dry_run:
+        print("This plays audio and captures, and is run by the user only.\n"
+              "Set Do Not Disturb, stay hands off, then pass --i-am-hands-off to start.\n"
+              "Or use --dry-run to print the plan without playing.", file=sys.stderr)
+        return 5
+    why = RN.placeholder_surface(args.surface)
+    if why:
+        print(f"plan refused: surface and placement description {why}; "
+              "describe the real surface and placement", file=sys.stderr)
+        return 2
+    return None
+def cmd_calibrate(args) -> int:
+    from vibrations import calibration as CAL
+    from vibrations import wiener_precheck as WP
+    from vibrations import wiener_run as WR
+    rc = _wiener_refusals(args)
+    if rc is not None:
+        return rc
+    try:
+        WR.check_surface_is_pinned(args.surface)
+    except RN.PlanRefused as e:
+        print(f"plan refused: {e}", file=sys.stderr)
+        return 2
+    ok, why = WP.precheck_ok()
+    if args.dry_run:
+        total = (CAL.COUNTDOWN_S + CAL.BASELINE_S + CAL.SILENT_S
+                 + CAL.N_REPEATS * (CAL.LEAD_S + CAL.DUR_S + CAL.TAIL_S))
+        print("DRY RUN: nothing is played, no sensor, no Hardware.")
+        print(f"surface: {args.surface}")
+        print(f"software precheck: {'saved pass ' + str(why) if ok else 'MISSING: ' + str(why)}")
+        print(f"plan: countdown {CAL.COUNTDOWN_S:g} s, baseline {CAL.BASELINE_S:g} s, silent segment "
+              f"{CAL.SILENT_S:g} s with no playback, then {CAL.N_REPEATS} x (lead {CAL.LEAD_S:g} s, "
+              f"chirp {CAL.F0:g}-{CAL.F1:g} Hz {CAL.DUR_S:g} s, tail {CAL.TAIL_S:g} s); "
+              f"about {total:.0f} s in total")
+        print(f"volume {CAL.VOLUME}, peak {S.PLAYBACK_PEAK}; chirp played with afplay")
+        print("files it would write: runs/loopback/<ts>_calibration/ (manifest.json, sensor.csv, "
+              "chirp.wav). Next step (compute only): freeze <that directory>")
+        return 0
+    if not ok:
+        print(f"REFUSED: no saved software-precheck pass ({why})", file=sys.stderr)
+        return 3
+    hw = tr.Hardware()
+    try:
+        rd = CAL.run_calibration(hw, args.surface, precheck_ok=WP.precheck_ok)
+    except (CAL.PrecheckMissing, RN.PlanRefused) as e:
+        print(f"REFUSED: {e}", file=sys.stderr)
+        return 3
+    except (tr.PreconditionError, tr.SensorMissing, tr.SensorDataError) as e:
+        print(f"aborted: {type(e).__name__}: {e}", file=sys.stderr)
+        return 4
+    m = RN.read_manifest(rd)
+    print(f"calibration {m['status']}: {rd}")
+    if m["status"] != RN.STATUS_COMPLETE:
+        print(f"not usable: {m.get('status_reason')}", file=sys.stderr)
+        return 4
+    print(f"next (compute only): uv run python scripts/loopback.py freeze {rd}")
+    return 0
+def cmd_wiener_run(args) -> int:
+    from vibrations import wiener_precheck as WP
+    from vibrations import wiener_run as WR
+    rc = _wiener_refusals(args)
+    if rc is not None:
+        return rc
+    if not args.calibration_dir:
+        print("plan refused: --calibration-dir is required", file=sys.stderr)
+        return 2
+    try:
+        plan = WR.build_wiener_plan(args.surface, args.calibration_dir, SW.Plan(wpm=args.wpm),
+                                    precheck_ok=WP.precheck_ok)
+    except CAL.PrecheckMissing as e:
+        print(f"REFUSED: {e}", file=sys.stderr)
+        return 3
+    except RN.PlanRefused as e:
+        print(f"plan refused: {e}", file=sys.stderr)
+        return 2
+    if args.dry_run:
+        print("\n".join(WR.dry_run_lines(plan)))
+        return 0
+    try:
+        out = WR.run_wiener(plan)
+    except C.GateClosed as e:
+        print(f"REFUSED (software-control gate): {e}. Run `swcontrol` first.", file=sys.stderr)
+        return 3
+    except (WR.PreregViolation, CAL.PrecheckMissing, RN.PlanRefused) as e:
+        print(f"REFUSED: {e}", file=sys.stderr)
+        return 2
+    except (tr.PreconditionError, tr.SensorMissing, tr.SensorDataError) as e:
+        print(f"aborted before/with no result: {type(e).__name__}: {e}", file=sys.stderr)
+        return 4
+    print(f"summary: {out['summary_dir']}")
+    return 0
 def cmd_swcontrol(args) -> int:
     plan = SW.Plan(wpm=args.wpm)
     print("SIMULATED software-only control. No playback, no sensor, microphone: OFF.")
@@ -141,6 +239,16 @@ def main() -> int:
     sub.add_parser("wiener-precheck")
     p = sub.add_parser("freeze")
     p.add_argument("calibration_dir")
+    for name in ("calibrate", "wiener-run"):
+        p = sub.add_parser(name)
+        p.add_argument("--surface", required=True)
+        p.add_argument("--wpm", type=int, default=170)
+        p.add_argument("--i-am-hands-off", action="store_true",
+                       help="required to start playback: confirms Do Not Disturb and hands off")
+        p.add_argument("--dry-run", action="store_true",
+                       help="print the plan and play nothing (no volume change, no Hardware)")
+        if name == "wiener-run":
+            p.add_argument("--calibration-dir", required=True)
     p = sub.add_parser("swcontrol")
     p.add_argument("--wpm", type=int, default=170)
     p = sub.add_parser("controlled")
@@ -155,6 +263,10 @@ def main() -> int:
         return cmd_wiener_precheck(args)
     if args.cmd == "freeze":
         return cmd_freeze(args)
+    if args.cmd == "calibrate":
+        return cmd_calibrate(args)
+    if args.cmd == "wiener-run":
+        return cmd_wiener_run(args)
     if args.cmd == "swcontrol":
         return cmd_swcontrol(args)
     if args.cmd == "controlled":
