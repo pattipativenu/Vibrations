@@ -2,7 +2,7 @@
 
 **Category: Kiroween, Frankenstein.** One pipeline joining the MacBook accelerometer, the speaker, macOS `say`, a matched filter and whisper.cpp.
 
-**Built during the hackathon:** the whole repository. The git history starts with `ac540b7` on 2026-12-02. The new use case is a pre-registered loopback test of whether speech survives a trip through the MacBook accelerometer.
+**Built during the hackathon:** all code in this repo apart from the macimu dependency. The git history starts with `ac540b7` on 2026-12-02. The new use case is a pre-registered loopback test of whether speech survives a trip through the MacBook accelerometer.
 
 Terminal-only research project: does speech survive a loopback through a MacBook's built-in accelerometer? Typed text goes through `say`, is slowed by resampling, plays through the built-in speakers, and the accelerometer records the chassis motion. The motion is rebuilt into audio and transcribed locally with whisper.cpp.
 
@@ -139,7 +139,11 @@ The code and its tests are pinned (`uv.lock`), but three things outside the repo
   same voice and identical samples: libsndfile 1.2.2 writes a PEAK chunk with a Unix timestamp in seconds into float
   WAVs (measured on this device, 2026-12-04). A changed voice also changes the samples. If the C/D WAV
   hashes change, rerun `confirmatory-precheck` before calibrating; the confirmatory preregistration
-  records those hashes.
+  records those hashes. If `cache/` is cleared and a played WAV is rebuilt, a confirmatory run on a
+  calibration folder whose `prereg.json` was written before the rebuild refuses with
+  `PreregViolation` (from `write_or_check_prereg`, because the new hash differs from `played_sha256`),
+  and the controlled and Wiener runs refuse with `GateClosed` until `swcontrol` is rerun, because the
+  gate key includes the played-WAV hashes.
 - **The sensor patch.** Sensor access depends on `macimu==0.2.0` and the in-process `geteuid` patch
   described above. It is UNVERIFIED on other macOS versions. If capture fails, check sensor access with
   `scripts/phase0a_open_test.py` first.
