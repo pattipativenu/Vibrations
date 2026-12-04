@@ -14,7 +14,7 @@ BLOCKED = [
     "python3 scripts/loopback.py calibrate",
     "python scripts/loopback.py wiener-run --foo bar",
     "./scripts/loopback.py wiener-run",
-    "cd /Volumes/WorkSSD/viberactions && uv run python scripts/loopback.py calibrate",
+    "cd /path/to/repo && uv run python scripts/loopback.py calibrate",
     "FOO=1 uv run python scripts/loopback.py calibrate",
     "uv run --with numpy python scripts/loopback.py calibrate",
     "uv run python scripts/loopback.py freeze runs/loopback/x --i-am-hands-off",
