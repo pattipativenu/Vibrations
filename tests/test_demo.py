@@ -723,3 +723,387 @@ def test_cli_dry_run_builds_no_hardware(monkeypatch, capsys):
     monkeypatch.setattr(cli.D, "dry_run_lines", lambda *a, **k: ["DRY RUN: plan"])
     rc = cli.cmd_demo(args(dry_run=True, text="hi"), stdin=ExplodingStdin())
     assert rc == 0 and hw.calls == [] and "DRY RUN" in capsys.readouterr().out
+
+
+# LIVE-DISPLAY BEGIN (tests for the opt-in --live display; post-hoc and exploratory)
+import re as _re
+import time as _time
+from collections import namedtuple as _namedtuple
+
+_TS = _namedtuple("_TS", ["t", "x", "y", "z"])
+_ANSI = _re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+_PLAYING_TIME = _re.compile(r"\(ends about \d{2}:\d{2}:\d{2}\)")
+
+
+def _wait_for(cond, timeout=10.0, step=0.005):
+    """Poll until cond() is true. True on success, False after the deadline. No fixed sleeps."""
+    end = _time.monotonic() + timeout
+    while _time.monotonic() < end:
+        if cond():
+            return True
+        _time.sleep(step)
+    return bool(cond())
+
+
+@pytest.fixture()
+def cols100(monkeypatch):
+    """Pin the terminal width the display reads (shutil.get_terminal_size honours COLUMNS)."""
+    monkeypatch.setenv("COLUMNS", "100")
+    monkeypatch.setenv("LINES", "40")
+
+
+def _samples(n, fs=805.0, t0=1000.0):
+    t = t0 + np.arange(n) / fs
+    return [_TS(float(a), -0.02, -0.03, -1.0 + 1e-3 * np.sin(2 * np.pi * 100 * a)) for a in t]
+
+
+class _ListCap:
+    def __init__(self, rows):
+        self.samples = rows
+
+
+class _SampledCapture(FakeCapture):
+    """FakeCapture that also exposes `samples` like tone_response.Capture."""
+    @property
+    def samples(self):
+        a = self.array()
+        return [_TS(*r) for r in a.tolist()]
+
+
+class _SpyView:
+    def __init__(self, calls, cap, played_s, view):
+        self.calls, self.cap, self.played_s, self.view = calls, cap, played_s, view
+        self.frame_ms, self.error = [], None
+
+    def start(self):
+        self.calls.append(("view", "start"))
+
+    def go(self):
+        self.calls.append(("view", "go"))
+
+    def stop(self):
+        self.calls.append(("view", "stop"))
+
+
+def _norm(calls):
+    return [(c[0], os.path.basename(c[1])) if c[0] == "play" else c for c in calls]
+
+
+def _mask_lines(lines):
+    """Drop the run-folder line and mask the wall-clock end time. Returns (lines, masked count)."""
+    out, n = [], 0
+    for l in lines:
+        if "run folder" in l:
+            continue
+        m, k = _PLAYING_TIME.subn("(ends about HH:MM:SS)", l)
+        out.append(m)
+        n += k
+    return out, n
+
+
+def _run_fresh(env, live=None, silent=False, on_play=None, sampled=False):
+    clock, calls = Clock(), []
+    hw, _ = fake_hw(clock, calls, on_play=on_play)
+    if sampled:
+        hw.capture_factory = lambda: (calls.append(("capture",)), _SampledCapture(clock))[1]
+    lines = []
+    kw = {} if live is None else {"live": live}
+    out = D.run_demo(prep(env), TEXT, wpm=170, silent=silent, hw=hw, run=FakeTools(),
+                     log=lines.append, **kw)
+    return out, calls, lines
+
+
+def test_livedisplay_trace_glyphs():
+    assert D.live_trace(list(range(8)), 8) == ("▁▂▃▄▅▆▇█", 7.0)
+    assert D.live_trace([2.0] * 5, 5) == ("▁▁▁▁▁", 0.0)
+    assert D.live_trace([], 10) == ("", 0.0)
+    trace, rng = D.live_trace(np.arange(1000.0), 50)
+    assert len(trace) == 50 and trace[0] == "▁" and trace[-1] == "█" and rng > 0
+
+
+def test_livedisplay_mask_hides_only_the_clock_time():
+    a, na = _mask_lines(["x", "[demo] run folder runs/demo/1", "  playing 10 s at 40x (ends about 22:16:20)"])
+    b, nb = _mask_lines(["x", "[demo] run folder runs/demo/2", "  playing 10 s at 40x (ends about 22:16:21)"])
+    assert na == nb == 1 and a == b == ["x", "  playing 10 s at 40x (ends about HH:MM:SS)"]
+    c, _ = _mask_lines(["x", "  playing 11 s at 40x (ends about 22:16:21)"])     # a real difference
+    assert c != a
+    d, nd = _mask_lines(["x", "  playing 10 s at 40x (ends soon)"])                # format change: not masked
+    assert nd == 0 and d != a
+
+
+def test_livedisplay_off_never_builds_a_view(env, monkeypatch):
+    def boom(*a, **k):
+        raise AssertionError("LiveView must not be built without --live")
+    monkeypatch.setattr(D, "LiveView", boom)
+    out, calls, lines = _run_fresh(env)
+    assert "live" not in out
+    assert not any("\x1b" in l for l in lines)
+    out2, calls2, lines2 = _run_fresh(env, live=None)
+    assert _norm(calls) == _norm(calls2)
+    a, na = _mask_lines(lines)
+    b, nb = _mask_lines(lines2)
+    assert na == nb == 1            # exactly one wall-clock time was masked in each list
+    assert a == b
+
+
+def test_livedisplay_on_same_calls_marks_csv_and_manifest_keys(env, monkeypatch):
+    off, calls_off, _ = _run_fresh(env)
+    views = []
+    monkeypatch.setattr(D, "LiveView",
+                        lambda c, p, view="raw": views.append(_SpyView([], c, p, view)) or views[-1])
+    on, calls_on, _ = _run_fresh(env, live="raw")
+    assert _norm(calls_off) == _norm(calls_on)                 # same hardware calls, same order
+    m_off, m_on = RN.read_manifest(off["run_dir"]), RN.read_manifest(on["run_dir"])
+    assert set(m_off) == set(m_on)                             # no manifest field added
+    assert m_off["sensor"]["marks"] == m_on["sensor"]["marks"]
+    assert m_off["sensor"]["n"] == m_on["sensor"]["n"]
+    assert m_off["lag"] == m_on["lag"]
+    assert (Path(off["run_dir"]) / "sensor.csv").read_bytes() == \
+        (Path(on["run_dir"]) / "sensor.csv").read_bytes()
+    assert len(views) == 1 and on["live"]["n"] == m_on["sensor"]["n"]
+
+
+def test_livedisplay_runs_only_between_play_start_and_play_end(env, monkeypatch):
+    calls_ref = {}
+
+    def factory(c, p, view="raw"):
+        return _SpyView(calls_ref["calls"], c, p, view)
+    monkeypatch.setattr(D, "LiveView", factory)
+    clock, calls = Clock(), []
+    calls_ref["calls"] = calls
+    hw, _ = fake_hw(clock, calls)
+    D.run_demo(prep(env), TEXT, hw=hw, run=FakeTools(), log=lambda s: None, live="raw")
+    k = calls
+    i_cap, i_start = k.index(("capture",)), k.index(("view", "start"))
+    i_go, i_stop = k.index(("view", "go")), k.index(("view", "stop"))
+    i_play = next(i for i, c in enumerate(k) if c[0] == "play")
+    assert i_cap < i_start < i_go < i_play < i_stop
+    assert ("sleep", 5.0) in k[i_start:i_go]                   # baseline: view idle
+    assert ("sleep", 3.0) in k[i_stop:]                        # tail: view already stopped
+    assert [c for c in k if c[0] == "view"] == [("view", "start"), ("view", "go"), ("view", "stop")]
+
+
+def test_livedisplay_not_used_for_silent_capture(env, monkeypatch):
+    views = []
+    monkeypatch.setattr(D, "LiveView",
+                        lambda c, p, view="raw": views.append(_SpyView([], c, p, view)) or views[-1])
+    _run_fresh(env, live="raw", silent=True)
+    assert len(views) == 1                                      # speech capture only
+
+
+def test_livedisplay_stopped_on_exception_during_play(env, monkeypatch):
+    calls_ref = {}
+    monkeypatch.setattr(D, "LiveView", lambda c, p, view="raw": _SpyView(calls_ref["calls"], c, p, view))
+    clock, calls = Clock(), []
+    calls_ref["calls"] = calls
+
+    def interrupt(path):
+        raise KeyboardInterrupt
+    hw, _ = fake_hw(clock, calls, on_play=interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        D.run_demo(prep(env), TEXT, hw=hw, run=FakeTools(), log=lambda s: None, live="raw")
+    assert ("view", "stop") in calls and calls[-1] == ("set_volume", 40)
+
+
+def test_livedisplay_real_view_draws_during_play_and_clears(env, capsys, cols100, monkeypatch):
+    views, waited = [], []
+    real = D.LiveView
+    monkeypatch.setattr(D, "LiveView",
+                        lambda c, p, view="raw": views.append(real(c, p, view=view)) or views[-1])
+
+    def hold(path):                      # runs while the fake afplay "plays": wait for a real frame
+        waited.append(_wait_for(lambda: bool(views) and views[0]._drawn > 0))
+    out, calls, _ = _run_fresh(env, live="raw", on_play=hold, sampled=True)
+    assert waited == [True]
+    text = capsys.readouterr().out
+    assert "elapsed" in text and "autoscaled" in text
+    for ax, code in (("X", "31"), ("Y", "32"), ("Z", "36")):
+        assert f"\x1b[{code}m{ax}\x1b[0m" in text
+    assert "\x1b[4A\r\x1b[J" in text                            # lines cleared at stop
+    assert out["live"]["frames"] >= 1 and out["live"]["error"] is None
+    off, _, _ = _run_fresh(env, sampled=True)
+    assert (Path(off["run_dir"]) / "sensor.csv").read_bytes() == \
+        (Path(out["run_dir"]) / "sensor.csv").read_bytes()
+    assert RN.read_manifest(off["run_dir"])["sensor"]["marks"] == \
+        RN.read_manifest(out["run_dir"])["sensor"]["marks"]
+
+
+def test_livedisplay_nothing_drawn_before_go_and_clock_clamped(cols100):
+    buf = io.StringIO()
+    v = D.LiveView(_ListCap(_samples(4025)), 152.0, out=buf, hz=50)
+    v.start()
+    assert _wait_for(v._th.is_alive)
+    assert buf.getvalue() == "" and v._drawn == 0 and v.frame_ms == []     # idle until go()
+    v.go()
+    assert _wait_for(lambda: v._drawn > 0)                      # drawing starts only after go()
+    v.stop()
+    assert not v._th.is_alive() and buf.getvalue().endswith("\x1b[4A\r\x1b[J")
+    buf2 = io.StringIO()
+    v2 = D.LiveView(_ListCap(_samples(4025)), 152.0, out=buf2)
+    v2._t0 = _time.monotonic() - 1000.0                        # far past the end of the file
+    v2._draw()
+    assert "elapsed 2:32 / total 2:32 (152 s / 152 s)" in buf2.getvalue()
+
+
+def test_livedisplay_labels_without_color_and_band_tag(cols100):
+    buf = io.StringIO()
+    v = D.LiveView(_ListCap(_samples(4025)), 30.0, out=buf, color=False, view="band")
+    v._t0 = _time.monotonic()
+    v._draw()
+    s = buf.getvalue()
+    assert "\x1b[3" not in s
+    lines = [l.replace("\x1b[K", "") for l in s.splitlines()]
+    assert [l[:2] for l in lines[1:4]] == ["X ", "Y ", "Z "]
+    assert "FILTERED 81.25-148.75 Hz |x|" in lines[0] and "g raw" in lines[3]
+
+
+@pytest.mark.parametrize("view", ["raw", "band"])
+@pytest.mark.parametrize("color", [True, False])
+@pytest.mark.parametrize("cols", [40, 80, 100])
+def test_livedisplay_lines_never_exceed_terminal_width(monkeypatch, cols, color, view):
+    """Header and axis lines stay within cols - 1 visible characters (no wrap, so the cursor-up
+    count stays right). Worst case: clock clamped at 152 s and a large value range."""
+    monkeypatch.setenv("COLUMNS", str(cols))
+    monkeypatch.setenv("LINES", "40")
+    t = 1000.0 + np.arange(4025) / 805.0
+    rows = [_TS(float(a), 0.2 * np.sin(2 * np.pi * 3 * a), -0.03 + 0.1 * np.sin(2 * np.pi * 100 * a),
+                -1.0 + 0.1 * np.sin(2 * np.pi * 100 * a)) for a in t]
+    buf = io.StringIO()
+    v = D.LiveView(_ListCap(rows), 152.0, view=view, out=buf, color=color)
+    v._t0 = _time.monotonic() - 1000.0
+    v._draw()
+    v._draw()                                                   # second frame: redraw path
+    text = buf.getvalue()
+    assert ("\x1b[3" in text) == color and text.count("\x1b[4A\r") == 1 and v._drawn == 4
+    frames = _ANSI.sub("", text).replace("\r", "").split("\n")[:-1]     # \r is a cursor move, not visible
+    assert len(frames) == 8                                     # two frames of four lines
+    for l in frames:
+        assert len(l) <= cols - 1, (cols, len(l), l)
+    for first in (0, 4):
+        header, axes = frames[first], frames[first + 1:first + 4]
+        assert [l[:2] for l in axes] == ["X ", "Y ", "Z "]
+        if cols >= 80:
+            assert "elapsed 2:32 / total 2:32 (152 s / 152 s)" in header
+            assert ("FILTERED 81.25-148.75 Hz" in header) == (view == "band")
+            assert ("raw, autoscaled" in header) == (view == "raw")
+            assert all("g raw" in l and "range" in l and l.endswith(" mg") for l in axes)
+
+
+def test_livedisplay_never_modifies_samples(cols100):
+    rows = _samples(5000)
+    before = list(rows)
+    cap = _ListCap(rows)
+    v = D.LiveView(cap, 10.0, out=io.StringIO(), hz=100)
+    v.start()
+    v.go()
+    assert _wait_for(lambda: len(v.frame_ms) >= 2)
+    v.stop()
+    assert cap.samples is rows and rows == before and v.error is None
+
+
+def test_livedisplay_first_error_stops_display_only():
+    class Bad:
+        @property
+        def samples(self):
+            raise RuntimeError("boom")
+    v = D.LiveView(Bad(), 10.0, out=io.StringIO(), hz=100)
+    v.start()
+    v.go()
+    assert _wait_for(lambda: not v._th.is_alive())
+    assert v.error == "RuntimeError: boom"
+    v.stop()                                                     # does not raise
+
+
+def test_livedisplay_no_samples_attribute_draws_nothing():
+    buf = io.StringIO()
+    v = D.LiveView(object(), 10.0, out=buf, hz=100)
+    v.start()
+    v.go()
+    assert _wait_for(lambda: len(v.frame_ms) >= 2)               # the loop ran; nothing to draw
+    v.stop()
+    assert buf.getvalue() == "" and v.error is None
+
+
+def test_livedisplay_stop_write_error_does_not_raise():
+    class BadOut:
+        def write(self, s):
+            raise OSError("closed")
+
+        def flush(self):
+            pass
+    v = D.LiveView(_ListCap(_samples(1000)), 10.0, out=BadOut(), hz=100)
+    v._drawn = 4
+    v.stop()
+    assert v.error == "OSError: closed"
+
+
+def test_livedisplay_cli_flags_and_help(monkeypatch, capsys):
+    cli = load_cli()
+    rec = Recorder(ret=0)
+    monkeypatch.setattr(cli, "cmd_demo", rec)
+    monkeypatch.setattr("sys.argv", ["loopback.py", "demo", "--calibration-dir", "c"])
+    cli.main()
+    a = rec.calls[0][0][0]
+    assert a.live is False and a.live_view == "raw"
+    monkeypatch.setattr("sys.argv", ["loopback.py", "demo", "--calibration-dir", "c", "--live",
+                                     "--live-view", "band"])
+    cli.main()
+    a = rec.calls[1][0][0]
+    assert a.live is True and a.live_view == "band"
+
+
+def test_livedisplay_help_says_post_hoc_and_exploratory(monkeypatch, capsys):
+    cli = load_cli()
+    monkeypatch.setattr("sys.argv", ["loopback.py", "demo", "--help"])
+    with pytest.raises(SystemExit):
+        cli.main()
+    assert "post-hoc and exploratory" in " ".join(capsys.readouterr().out.split())
+
+
+def _cli_live(monkeypatch, tty, ret=None, **akw):
+    cli = load_cli()
+    seen = {}
+    monkeypatch.setattr(cli.tr, "Hardware", lambda: "hw")
+    monkeypatch.setattr(cli.D, "preflight", lambda *a, **k: "prep")
+    monkeypatch.setattr(cli.D, "consent_lines", lambda *a, **k: ["x"])
+
+    def fake_run(p, text, wpm, silent, hw, **k):
+        seen.update(k)
+        return ret or {"run_dir": "d", "transcript": "hi there", "silent": None, "label": D.LABEL,
+                       "wer": {"own_raw": 0.0, "own_norm": 0.0}}
+    monkeypatch.setattr(cli.D, "run_demo", fake_run)
+    monkeypatch.setattr(cli.sys.stdout, "isatty", lambda: tty, raising=False)
+    rc = cli.cmd_demo(args(text="hi there", **akw), stdin=NotATTY("\n"))
+    return rc, seen
+
+
+def test_livedisplay_cli_off_passes_none(monkeypatch, capsys):
+    rc, seen = _cli_live(monkeypatch, tty=True)
+    assert rc == 0 and seen == {"live": None}
+    out = capsys.readouterr().out
+    assert "sensor (speech capture)" not in out and "live display" not in out
+
+
+def test_livedisplay_cli_on_in_terminal(monkeypatch, capsys):
+    rc, seen = _cli_live(monkeypatch, tty=True, live=True, live_view="band")
+    assert rc == 0 and seen == {"live": "band"}
+
+
+def test_livedisplay_cli_on_but_not_a_terminal(monkeypatch, capsys):
+    rc, seen = _cli_live(monkeypatch, tty=False, live=True, live_view="raw")
+    assert rc == 0 and seen == {"live": None}
+    assert "live display off: stdout is not a terminal" in capsys.readouterr().err
+
+
+def test_livedisplay_cli_prints_final_raw_values(monkeypatch, capsys):
+    ret = {"run_dir": "d", "transcript": "hi there", "silent": None, "label": D.LABEL,
+           "wer": {"own_raw": 0.0, "own_norm": 0.0},
+           "live": {"n": 1234, "duration_s": 1.5, "first": [[1.0, -0.02, -0.03, -1.0]] * 3,
+                    "last": [[2.0, -0.02, -0.03, -1.0]] * 3, "frames": 7, "frame_ms_max": 3.2,
+                    "error": None}}
+    rc, _ = _cli_live(monkeypatch, tty=True, ret=ret, live=True, live_view="raw")
+    out = capsys.readouterr().out
+    assert rc == 0 and "sensor (speech capture): 1234 samples, 1.50 s" in out
+    assert out.count("  first  t_s") == 3 and out.count("  last   t_s") == 3
+    assert "live display: 7 frames, max 3.2 ms per frame" in out
+# LIVE-DISPLAY END

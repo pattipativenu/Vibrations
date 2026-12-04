@@ -342,7 +342,14 @@ def cmd_demo(args, stdin=None) -> int:
         print("cancelled; nothing was played", file=sys.stderr)
         return 1
     try:
-        out = D.run_demo(prep, text, args.wpm, args.silent, hw)
+        # LIVE-DISPLAY BEGIN
+        live = getattr(args, "live_view", "raw") if getattr(args, "live", False) else None
+        if live and not sys.stdout.isatty():
+            print("live display off: stdout is not a terminal", file=sys.stderr)
+            live = None
+        # LIVE-DISPLAY END
+        out = D.run_demo(prep, text, args.wpm, args.silent, hw,
+                         live=live)  # LIVE-DISPLAY: live=None when --live is absent
     except S.TextRejected as e:
         print(f"refused: {e}; nothing was played", file=sys.stderr)
         return 2
@@ -361,6 +368,17 @@ def cmd_demo(args, stdin=None) -> int:
     if out.get("silent"):
         print(f"silent control: {out['silent']['words']} words, {out['silent']['transcript']!r}")
     print(f"run folder: {out['run_dir']}")
+    # LIVE-DISPLAY BEGIN
+    L = out.get("live")
+    if L:
+        print(f"sensor (speech capture): {L['n']} samples, {L['duration_s']:.2f} s")
+        for r in L["first"]:
+            print("  first  t_s %.9f  x %+.8f  y %+.8f  z %+.8f g" % tuple(r))
+        for r in L["last"]:
+            print("  last   t_s %.9f  x %+.8f  y %+.8f  z %+.8f g" % tuple(r))
+        print(f"live display: {L['frames']} frames, max {L['frame_ms_max']:.1f} ms per frame"
+              + (f"; stopped early: {L['error']}" if L["error"] else ""))
+    # LIVE-DISPLAY END
     return 0
 
 
@@ -400,6 +418,13 @@ def main() -> int:
     p.add_argument("--silent", action="store_true", help="add a silent control capture")
     p.add_argument("--dry-run", action="store_true",
                    help="print the plan and play nothing (no volume change, no Hardware)")
+    # LIVE-DISPLAY BEGIN
+    p.add_argument("--live", action="store_true",
+                   help="post-hoc and exploratory: show X/Y/Z for the last 5 s while the audio "
+                        "plays; display only, not saved; off by default")
+    p.add_argument("--live-view", choices=("raw", "band"), default="raw",
+                   help="with --live: raw (autoscaled) or band (FILTERED 81.25-148.75 Hz |x|)")
+    # LIVE-DISPLAY END
     args = ap.parse_args()
     if args.cmd == "demo":
         return cmd_demo(args)

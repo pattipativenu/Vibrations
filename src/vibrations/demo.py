@@ -25,6 +25,14 @@ from typing import Callable
 import numpy as np
 import soundfile as sf
 
+# LIVE-DISPLAY BEGIN (post-hoc and exploratory; opt-in via --live; remove these blocks to revert)
+import shutil
+import sys
+import threading
+
+from scipy import signal
+# LIVE-DISPLAY END
+
 from vibrations import confirmatory as CF
 from vibrations import controlled as C
 from vibrations import reconstruct as R
@@ -55,6 +63,118 @@ FROZEN_NAME, FROZEN_SC_NAME = "frozen_h.npz", "frozen_h_sc.npz"
 FIXED_PER_CAPTURE_S, RECON_EST_S, TRANSCRIBE_EST_S = 13.0, 4.0, 5.0
 # Dry-run only: slowest `say` rate measured at 170 wpm on the four cached sentences (s per word).
 SOURCE_S_PER_WORD_170 = 0.365
+
+# LIVE-DISPLAY BEGIN (post-hoc and exploratory; opt-in via --live; display only, nothing saved)
+LIVE_WINDOW_S, LIVE_HZ = 5.0, 4.0
+LIVE_BLOCKS = "▁▂▃▄▅▆▇█"
+LIVE_COLORS = {"X": "31", "Y": "32", "Z": "36"}          # red, green, cyan (plain ANSI)
+LIVE_VIEWS = ("raw", "band")                               # band: 81.25-148.75 Hz |x|, display only
+LIVE_FS_GUESS = 805                                        # only sizes the 5 s window
+LIVE_VALUE_COLS = 36        # "X " + " " + longest value text; the trace gets the rest of the line
+
+
+def live_trace(v, width: int) -> tuple[str, float]:
+    """Pure: values -> (blocks, min-to-max range). One block per column (column mean)."""
+    v = np.asarray(v, dtype=float)
+    if len(v) == 0 or width < 1:
+        return "", 0.0
+    cols = np.array([c.mean() for c in np.array_split(v, min(width, len(v)))])
+    lo, hi = float(cols.min()), float(cols.max())
+    if hi <= lo:
+        return LIVE_BLOCKS[0] * len(cols), 0.0
+    idx = ((cols - lo) / (hi - lo) * 7.999).astype(int)
+    return "".join(LIVE_BLOCKS[i] for i in idx), hi - lo
+
+
+def _mss(s: float) -> str:
+    s = int(s)
+    return f"{s // 60}:{s % 60:02d}"
+
+
+class LiveView:
+    """Opt-in display while the audio plays. Reads only cap.samples (copied slices); never touches
+    macimu, the marks, the manifest or sensor.csv. Idle until go(). Its first error stops the display
+    only; no method raises into the capture. Every visible line is cut to the terminal width - 1,
+    so no line wraps and the cursor-up count stays right."""
+
+    def __init__(self, cap, played_s, view="raw", out=None, hz=LIVE_HZ, color=True):
+        self.cap, self.total, self.view, self.hz, self.color = cap, float(played_s), view, hz, color
+        self.out = out if out is not None else sys.stdout
+        self._go, self._halt = threading.Event(), threading.Event()
+        self._drawn, self._t0, self.error = 0, None, None
+        self.frame_ms: list = []
+        self._th = threading.Thread(target=self._run, daemon=True)
+
+    def start(self):
+        try:
+            self._th.start()
+        except Exception as e:
+            self.error = f"{type(e).__name__}: {e}"
+
+    def go(self):
+        self._t0 = time.monotonic()
+        self._go.set()
+
+    def stop(self):
+        self._halt.set()
+        self._go.set()
+        try:
+            if self._th.is_alive():
+                self._th.join(timeout=2.0)
+            if self._drawn:
+                self._write(f"\x1b[{self._drawn}A\r\x1b[J")
+                self._drawn = 0
+        except Exception as e:
+            self.error = self.error or f"{type(e).__name__}: {e}"
+
+    def _run(self):
+        self._go.wait()
+        while not self._halt.is_set():
+            t = time.perf_counter()
+            try:
+                self._draw()
+            except Exception as e:                     # never reaches the capture
+                self.error = f"{type(e).__name__}: {e}"
+                return
+            self.frame_ms.append((time.perf_counter() - t) * 1e3)
+            self._halt.wait(1.0 / self.hz)
+
+    def _draw(self):
+        rows = getattr(self.cap, "samples", None)
+        if not rows or self._t0 is None:
+            return
+        a = np.array([(s.t, s.x, s.y, s.z) for s in rows[-int(LIVE_WINDOW_S * LIVE_FS_GUESS):]],
+                     dtype=float)
+        el = min(time.monotonic() - self._t0, self.total)      # clamp: afplay runs ~1 s past the file
+        cols = max(shutil.get_terminal_size((80, 24)).columns, 4)
+        room = cols - 1                                         # visible characters allowed per line
+        width = max(10, room - LIVE_VALUE_COLS)
+        tag = (f"raw, autoscaled, {LIVE_WINDOW_S:g} s" if self.view == "raw"
+               else f"FILTERED 81.25-148.75 Hz |x|, {LIVE_WINDOW_S:g} s")
+        header = (f"elapsed {_mss(el)} / total {_mss(self.total)} "
+                  f"({el:.0f} s / {self.total:.0f} s) [{tag}]")
+        lines = [header[:room]]
+        fs = (len(a) - 1) / (a[-1, 0] - a[0, 0]) if len(a) > 1 and a[-1, 0] > a[0, 0] else 0.0
+        for k, ax in enumerate("XYZ", start=1):
+            v = a[:, k]
+            if self.view == "band" and len(v) > 200 and fs > 300:
+                sos = signal.butter(4, [81.25, 148.75], btype="band", fs=fs, output="sos")
+                v = np.abs(signal.sosfiltfilt(sos, v - v.mean()))
+            trace, rng = live_trace(v, width)
+            value = f" {a[-1, k]:+.5f} g raw  range {rng * 1e3:.3f} mg"
+            shown = trace[:max(0, room - 2)]                    # "X " takes two columns
+            tail = value[:max(0, room - 2 - len(shown))]
+            c = LIVE_COLORS[ax]
+            lines.append(f"\x1b[{c}m{ax}\x1b[0m \x1b[{c}m{shown}\x1b[0m{tail}" if self.color
+                         else f"{ax} {shown}{tail}")
+        up = f"\x1b[{self._drawn}A\r" if self._drawn else ""
+        self._write(up + "".join(f"\x1b[K{l}\n" for l in lines))
+        self._drawn = len(lines)
+
+    def _write(self, s):
+        self.out.write(s)
+        self.out.flush()
+# LIVE-DISPLAY END
 
 
 class DemoRefused(RuntimeError):
@@ -300,7 +420,7 @@ def _stamp() -> str:
     return time.strftime("%Y%m%d_%H%M%S") + f"_{int(time.time() * 1e6) % 1000000:06d}"
 
 
-def _capture(rd, hw, played_path, played_s, play, log):
+def _capture(rd, hw, played_path, played_s, play, log, live=None):  # LIVE-DISPLAY: live=None
     """Same sequence as controlled._one_run: preconditions, volume 100, 3 s countdown, capture,
     5 s baseline, playback (or a silent window of the same length), 3 s tail, volume restored."""
     before = hw.audio_state()
@@ -308,6 +428,9 @@ def _capture(rd, hw, played_path, played_s, play, log):
     if not hw.imu_available():
         raise tr.SensorMissing("SPU accelerometer not available; nothing played")
     cap, marks, timings = None, {}, {}
+    # LIVE-DISPLAY BEGIN
+    view = None
+    # LIVE-DISPLAY END
     try:
         hw.set_volume(C.VOLUME)
         used = hw.audio_state()
@@ -319,9 +442,18 @@ def _capture(rd, hw, played_path, played_s, play, log):
         cap = hw.capture_factory()
         if not cap.start(tr.FIRST_SAMPLE_TIMEOUT_S):
             raise tr.SensorDataError("no sensor samples within 5 s of capture start")
+        # LIVE-DISPLAY BEGIN
+        if live is not None and play:
+            view = live(cap, played_s)
+            view.start()                   # idle until go(): nothing drawn during the baseline
+        # LIVE-DISPLAY END
         log(f"  baseline {C.BASELINE_S:g} s")
         hw.sleep(C.BASELINE_S)
         marks["play_start"] = cap.mark()
+        # LIVE-DISPLAY BEGIN
+        if view is not None:
+            view.go()
+        # LIVE-DISPLAY END
         t0 = time.time()
         if play:
             log(f"  playing {played_s:.0f} s at 40x (ends about "
@@ -332,9 +464,17 @@ def _capture(rd, hw, played_path, played_s, play, log):
             hw.sleep(played_s)
         timings["playback_s"] = round(time.time() - t0, 2)
         marks["play_end"] = cap.mark()
+        # LIVE-DISPLAY BEGIN
+        if view is not None:
+            view.stop()                    # after the mark: play_end unchanged; lines cleared
+        # LIVE-DISPLAY END
         log(f"  tail {C.TAIL_S:g} s")
         hw.sleep(C.TAIL_S)
     except BaseException as e:
+        # LIVE-DISPLAY BEGIN
+        if view is not None:
+            view.stop()
+        # LIVE-DISPLAY END
         if cap is not None:
             cap.stop()
         C._restore(hw, before)
@@ -394,7 +534,8 @@ def _transcribe(rd, stem, run):
 
 def run_demo(prep: Prepared, text: str, wpm: int = 170, silent: bool = False,
              hw: tr.Hardware | None = None, root: str = ROOT, run: Callable = subprocess.run,
-             log: Callable[[str], None] = print) -> dict:
+             log: Callable[[str], None] = print,
+             live: str | None = None) -> dict:  # LIVE-DISPLAY: live=None (off)
     text = check_text(text)                  # before any folder or audio
     hw = hw or tr.Hardware()                 # raises RealHardwareInTests under pytest
     if run is subprocess.run:
@@ -435,7 +576,23 @@ def run_demo(prep: Prepared, text: str, wpm: int = 170, silent: bool = False,
             f"silent control {'on' if silent else 'off'})")
 
         log(f"[3/{n}] speech capture")
-        arr, marks, _ = _capture(rd, hw, paths["played"], played_s, True, log)
+        # LIVE-DISPLAY BEGIN
+        views = []
+        factory = ((lambda c, p: views.append(LiveView(c, p, view=live)) or views[-1])
+                   if live in LIVE_VIEWS else None)
+        # LIVE-DISPLAY END
+        arr, marks, _ = _capture(rd, hw, paths["played"], played_s, True, log,
+                                 factory)  # LIVE-DISPLAY: factory is None when off
+        # LIVE-DISPLAY BEGIN
+        live_out = None
+        if views:
+            v = views[0]
+            live_out = {"n": int(len(arr)),
+                        "duration_s": float(arr[-1, 0] - arr[0, 0]) if len(arr) > 1 else 0.0,
+                        "first": arr[:3].tolist(), "last": arr[-3:].tolist(),
+                        "frames": len(v.frame_ms), "frame_ms_max": max(v.frame_ms, default=0.0),
+                        "error": v.error}
+        # LIVE-DISPLAY END
         log(f"[4/{n}] reconstruct ({PRIMARY} and the other candidates)")
         _reconstruct(rd, STEM, arr, marks, played_ref, prep, params)
         log(f"[5/{n}] transcribe {PRIMARY} (whisper.cpp, VAD on)")
@@ -472,5 +629,10 @@ def run_demo(prep: Prepared, text: str, wpm: int = 170, silent: bool = False,
             if d and RN.read_manifest(d).get("status_reason") == "not finished":
                 RN.set_status(d, RN.STATUS_INCOMPLETE, f"{type(e).__name__}: {e}")
         raise
-    return {"run_dir": rd, "transcript": tx["text"], "wer": wer, "silent": silent_out,
-            "label": LABEL, "primary": PRIMARY}
+    result = {"run_dir": rd, "transcript": tx["text"], "wer": wer, "silent": silent_out,
+              "label": LABEL, "primary": PRIMARY}
+    # LIVE-DISPLAY BEGIN
+    if live_out is not None:
+        result["live"] = live_out          # returned only; not written to the manifest
+    # LIVE-DISPLAY END
+    return result
