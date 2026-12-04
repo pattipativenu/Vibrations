@@ -79,19 +79,21 @@ def resolve_shift(params: ShiftParams, s_hz: float | None = None,
     return s
 
 
-def check_text(text: str) -> str:
+def check_text(text: str, max_words: int = MAX_WORDS) -> str:
+    """Collapse whitespace; refuse empty text or more than `max_words` words.
+    The pipeline limit stays MAX_WORDS; only the demo passes a larger value."""
     words = text.split()
     if not words:
         raise TextRejected("empty text")
-    if len(words) > MAX_WORDS:
-        raise TextRejected(f"{len(words)} words; the limit is {MAX_WORDS}")
+    if len(words) > max_words:
+        raise TextRejected(f"{len(words)} words; the limit is {max_words}")
     return " ".join(words)
 
 
 def make_source(text: str, wpm: int, out_path: str,
-                run: Callable = subprocess.run) -> np.ndarray:
+                run: Callable = subprocess.run, max_words: int = MAX_WORDS) -> np.ndarray:
     """`say -r wpm` then `afconvert` to 16 kHz mono 16-bit WAV. Returns float samples."""
-    text = check_text(text)
+    text = check_text(text, max_words)
     if not (isinstance(wpm, int) and wpm > 0):
         raise ValueError(f"wpm must be a positive integer, got {wpm!r}")
     os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)

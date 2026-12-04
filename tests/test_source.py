@@ -54,6 +54,24 @@ def test_twelve_words_allowed(tmp_path):
     S.make_source(" ".join(["w"] * 12), 170, str(tmp_path / "s.wav"), run=FakeSay())
 
 
+def test_default_word_limit_stays_12():
+    assert S.MAX_WORDS == 12
+    with pytest.raises(S.TextRejected, match="limit is 12"):
+        S.check_text(" ".join(["w"] * 13))
+
+
+def test_max_words_parameter_allows_20_and_refuses_21(tmp_path):
+    assert S.check_text(" ".join(["w"] * 20), max_words=20) == " ".join(["w"] * 20)
+    with pytest.raises(S.TextRejected, match="limit is 20"):
+        S.check_text(" ".join(["w"] * 21), max_words=20)
+    run = FakeSay()
+    S.make_source(" ".join(["w"] * 20), 170, str(tmp_path / "s.wav"), run=run, max_words=20)
+    run21 = FakeSay()
+    with pytest.raises(S.TextRejected):
+        S.make_source(" ".join(["w"] * 21), 170, str(tmp_path / "t.wav"), run=run21, max_words=20)
+    assert run21.calls == []
+
+
 def test_text_is_one_argument_not_shell(tmp_path):
     run = FakeSay()
     S.make_source("fence; rm -rf ~", 170, str(tmp_path / "s.wav"), run=run)

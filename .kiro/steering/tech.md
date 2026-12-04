@@ -8,7 +8,7 @@
 
 ## Hard rules
 - **No microphone, ever.** No input streams or capture devices (e.g. sounddevice, pyaudio, AVCaptureDevice, `ffmpeg -f avfoundation`). Playback output APIs are fine.
-- **The agent never runs a command that can play audio without the user's explicit confirmation in the current conversation.** This covers any `afplay` path, `scripts/loopback.py controlled` and `scripts/tone_sweep.py`. The agent does not pass `--i-am-hands-off` on the user's behalf. All tests and smoke tests use fake hardware (every `Hardware` field injected); a real `Hardware` raises `RealHardwareInTests` under pytest.
+- **The agent never runs a command that can play audio without the user's explicit confirmation in the current conversation.** This covers any `afplay` path, `scripts/loopback.py controlled`, `scripts/loopback.py demo` and `scripts/tone_sweep.py`. The agent does not pass `--i-am-hands-off` on the user's behalf. All tests and smoke tests use fake hardware (every `Hardware` field injected); a real `Hardware` raises `RealHardwareInTests` under pytest.
 - `runs/_ACCIDENTAL_controlled_DO_NOT_USE/` is uncontrolled, accidental, diagnostic only. Voided runs are listed in `runs/_quarantine.json` and are never a previous real run; a malformed ledger refuses the plan.
 - **Label anything not measured on this device as UNVERIFIED**, with how to check it.
 - Whisper reads only files written by the reconstruction module. No post-correction of transcripts.

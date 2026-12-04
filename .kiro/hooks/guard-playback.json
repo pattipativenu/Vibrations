@@ -4,7 +4,7 @@
     {
       "name": "guard-playback",
       "trigger": "PreToolUse",
-      "description": "Block playback commands (calibrate, wiener-run, confirmatory-run, --i-am-hands-off, afplay, osascript) and every shell call while runs/.capture_lock exists.",
+      "description": "Block playback commands (calibrate, wiener-run, confirmatory-run, demo, --i-am-hands-off, afplay, osascript) and every shell call while runs/.capture_lock exists.",
       "matcher": "shell",
       "action": {
         "type": "command",

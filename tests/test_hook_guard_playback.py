@@ -10,6 +10,10 @@ BLOCKED = [
     "uv run python scripts/loopback.py wiener-run",
     "uv run python scripts/loopback.py wiener-run --i-am-hands-off",
     "uv run python scripts/loopback.py confirmatory-run --i-am-hands-off",
+    "uv run python scripts/loopback.py demo --text 'hello there' --calibration-dir runs/x",
+    "uv run python scripts/loopback.py demo --calibration-dir runs/x --silent",
+    "python3 scripts/loopback.py demo --dry-run --calibration-dir runs/x",
+    "cd /path/to/repo && uv run python scripts/loopback.py demo --calibration-dir x",
     "uv run python scripts/loopback.py --verbose calibrate",
     "python3 scripts/loopback.py calibrate",
     "python scripts/loopback.py wiener-run --foo bar",
@@ -52,6 +56,9 @@ ALLOWED = [
     "uv run python scripts/loopback.py freeze runs/loopback/x",
     "grep -- --i-am-hands-off src/",
     "ls runs/loopback",
+    "ls runs/demo",
+    "grep -n demo scripts/loopback.py",
+    "uv run pytest tests/test_demo.py -q",
     "head -20 docs/PROJECT.md",
     "",
 ]
@@ -74,6 +81,12 @@ def test_blocks_playback_commands(root, command):
 def test_allows_harmless_commands(root, command):
     r = run_hook(SCRIPT, shell_payload(command), root=root)
     assert r.returncode == 0, (command, r.stderr)
+
+
+def test_demo_is_a_blocked_subcommand(root):
+    r = run_hook(SCRIPT, shell_payload("uv run python scripts/loopback.py demo --calibration-dir x"),
+                 root=root)
+    assert r.returncode == 2 and "demo" in r.stderr
 
 
 def test_reason_names_the_rule(root):

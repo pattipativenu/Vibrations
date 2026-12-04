@@ -4,7 +4,7 @@ inclusion: always
 # Safety rules (always on)
 Constants, the no-microphone rule and the full playback rule: `.kiro/steering/tech.md`. Not repeated here.
 
-1. **No playback.** The agent never runs `scripts/loopback.py calibrate` or `wiener-run`, `afplay`, `osascript`, any `--dry-run` of them, or anything that touches the sensor. It never passes `--i-am-hands-off`. The user runs those in their own terminal. The guard-playback hook enforces this.
+1. **No playback.** The agent never runs `scripts/loopback.py calibrate`, `wiener-run`, `confirmatory-run` or `demo`, `afplay`, `osascript`, any `--dry-run` of them, or anything that touches the sensor. It never passes `--i-am-hands-off`. The user runs those in their own terminal. The guard-playback hook enforces this.
 2. **Capture lock.** While `runs/.capture_lock` exists, no shell command runs. The user creates and removes the lock.
 3. **Tests first.** Write the tests first, see them fail, then write the code. Fake input only.
 4. **Commit only when `uv run pytest` exits 0.** Report the exit code and the skipped count.

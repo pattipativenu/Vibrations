@@ -1,0 +1,725 @@
+"""Tests for vibrations.demo and the `demo` CLI subcommand. Fake hardware only, no playback."""
+import importlib.util
+import io
+import json
+import os
+import stat
+from argparse import Namespace
+from pathlib import Path
+
+import numpy as np
+import pytest
+import soundfile as sf
+
+from vibrations import confirmatory as CF
+from vibrations import demo as D
+from vibrations import runs as RN
+from vibrations import signcons as SC
+from vibrations import source as S
+from vibrations import swcontrol as SW
+from vibrations import tone_response as tr
+from vibrations import wiener as W
+from vibrations import wiener_precheck as WP
+from vibrations.forbidden_inputs import scan
+
+REPO = Path(__file__).resolve().parents[1]
+FS = 804.9
+SURFACE = "desk in the study, lid open, on its feet"
+TEXT = "copper kites drift over the quiet harbor tonight"
+SOURCE_S = 0.25            # fake `say` output length; played = 40 x this = 10 s
+
+
+def load_cli():
+    spec = importlib.util.spec_from_file_location("loopback_cli", REPO / "scripts/loopback.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+# ---------------------------------------------------------------- fakes
+class FakeTools:
+    """say/afconvert write a short tone; whisper answers by recon stem (demo / silent)."""
+
+    def __init__(self, answers=None):
+        self.answers = answers if answers is not None else {"demo": TEXT, "silent": ""}
+        self.calls = []
+
+    def __call__(self, cmd, **kw):
+        self.calls.append(list(cmd))
+        base = os.path.basename(cmd[0])
+        assert base in ("say", "afconvert", "whisper-cli"), base
+        if base == "afconvert":
+            t = np.arange(int(SOURCE_S * 16000)) / 16000
+            sf.write(cmd[-1], 0.5 * np.sin(2 * np.pi * 1000 * t), 16000, subtype="PCM_16")
+        if base == "whisper-cli":
+            stem = os.path.basename(cmd[-1]).split("_", 1)[0]
+            text = self.answers.get(stem, "")
+            return type("R", (), {"stdout": text, "returncode": 0,
+                                  "stderr": f"Final speech segments after filtering: {int(bool(text))}"})()
+        return type("R", (), {"stdout": "", "stderr": "", "returncode": 0})()
+
+    def whisper_inputs(self):
+        return [c[-1] for c in self.calls if os.path.basename(c[0]) == "whisper-cli"]
+
+
+class Clock:
+    def __init__(self):
+        self.now = 0.0
+
+
+class FakeCapture:
+    def __init__(self, clock):
+        self.clock, self.t0, self.stopped = clock, None, False
+
+    def start(self, timeout_s):
+        self.t0 = self.clock.now
+        return True
+
+    def mark(self):
+        return 0 if self.t0 is None else int((self.clock.now - self.t0) * FS)
+
+    def stop(self):
+        self.stopped = True
+
+    def array(self):
+        n = self.mark()
+        t = 1000.0 + np.arange(n) / FS
+        z = -1.0 + 1e-3 * np.sin(2 * np.pi * 98.75 * t)
+        return np.column_stack([t, np.zeros(n), np.zeros(n), z])
+
+
+def fake_hw(clock, calls, state=None, on_play=None):
+    st = dict(state or {"device": "MacBook Air Speakers", "transport": "Built-in",
+                        "volume": 40, "muted": False})
+
+    def play(path):
+        calls.append(("play", path))
+        if on_play:
+            on_play(path)
+        clock.now += sf.info(path).duration
+
+    def setv(v):
+        calls.append(("set_volume", v))
+        st["volume"] = v
+
+    def sleep(sec):
+        calls.append(("sleep", sec))
+        clock.now += sec
+
+    def capture():
+        calls.append(("capture",))
+        return FakeCapture(clock)
+
+    hw = tr.Hardware(audio_state=lambda: dict(st), set_volume=setv, play=play,
+                     imu_available=lambda: True, capture_factory=capture, sleep=sleep,
+                     model=lambda: "Mac16,13")
+    return hw, st
+
+
+def frozen():
+    f = np.arange(W.NPERSEG // 2 + 1) * FS / W.NPERSEG
+    H = np.full(len(f), 1e-3, dtype=complex)
+    return W.FrozenH(f, H, np.full(len(f), 0.6), np.full(len(f), 1e-12), [], [], "cal")
+
+
+def make_cal(tmp_path, surface=SURFACE, volume=100, peak=0.9, status="complete",
+             kind="calibration", sc=True):
+    d = tmp_path / "cal"
+    d.mkdir()
+    json.dump({"label": "calibration", "kind": kind, "status": status, "status_reason": None,
+               "run_variables": {"surface": surface, "volume": volume, "peak": peak}},
+              open(d / "manifest.json", "w"))
+    W.save_frozen_h(frozen(), str(d / "frozen_h.npz"))
+    if sc:
+        SC.save_frozen_h_sc(frozen(), str(d / "frozen_h_sc.npz"))
+    pr = d / "prereg.json"
+    pr.write_text('{"untouchable": true}')
+    os.chmod(pr, 0)          # any read of prereg.json fails
+    return str(d)
+
+
+@pytest.fixture()
+def forbid_prereg_and_gates(monkeypatch):
+    def boom(*a, **k):
+        raise AssertionError("demo must not call gates, prechecks or prereg functions")
+    for mod, name in ((SW, "gate_ok"), (WP, "precheck_ok"), (CF, "cd_precheck_ok"),
+                      (CF, "check_fresh"), (CF, "check_no_overlap"),
+                      (CF, "write_or_check_prereg"), (CF, "verify_prereg")):
+        monkeypatch.setattr(mod, name, boom)
+
+
+@pytest.fixture()
+def env(tmp_path, monkeypatch, forbid_prereg_and_gates):
+    monkeypatch.chdir(tmp_path)        # relative cache/ or runs/loopback writes would land here
+    cal = make_cal(tmp_path)
+    clock, calls = Clock(), []
+    hw, st = fake_hw(clock, calls)
+    yield {"tmp": tmp_path, "cal": cal, "clock": clock, "calls": calls, "hw": hw, "st": st}
+    os.chmod(Path(cal) / "prereg.json", stat.S_IRUSR | stat.S_IWUSR)
+
+
+def prep(env, **kw):
+    return D.preflight(env["cal"], env["hw"], whisper_check=lambda: None, **kw)
+
+
+def run(env, text=TEXT, silent=False, tools=None, log=None):
+    tools = tools or FakeTools()
+    lines = [] if log is None else log
+    out = D.run_demo(prep(env), text, wpm=170, silent=silent, hw=env["hw"], run=tools,
+                     log=lines.append)
+    return out, tools, lines
+
+
+# ---------------------------------------------------------------- constants and text
+def test_constants():
+    assert D.MAX_WORDS == 20 and S.MAX_WORDS == 12
+    assert D.KIND == "demo" and "demo" in RN.KINDS and D.KIND != "real"
+    assert D.ROOT == os.path.join("runs", "demo")
+    assert D.LABEL == "demo, exploratory, not pre-registered"
+    assert D.CAP_MESSAGE == "20-word cap reached."
+    assert D.PRIMARY == "z_mageq_sc"
+    assert D.FACTOR == 40
+
+
+def test_check_text_cap_20():
+    assert D.check_text("  a  b ") == "a b"
+    assert D.check_text(" ".join(["w"] * 20)).count("w") == 20
+    with pytest.raises(S.TextRejected, match="limit is 20"):
+        D.check_text(" ".join(["w"] * 21))
+    with pytest.raises(S.TextRejected):
+        D.check_text("   ")
+
+
+@pytest.mark.parametrize("text", ["-r 500 hello", "--help me", "-o x.aiff hi"])
+def test_check_text_refuses_leading_dash(text):
+    with pytest.raises(S.TextRejected, match="-"):
+        D.check_text(text)
+
+
+# ---------------------------------------------------------------- live editor
+def feed(chars, max_words=20):
+    out = io.StringIO()
+    it = iter(chars)
+    text = D.read_live(lambda: next(it, ""), out.write, max_words)
+    return text, out.getvalue()
+
+
+def test_live_counter_and_enter():
+    text, shown = feed("hello world\r")
+    assert text == "hello world"
+    assert "[1/20]" in shown and "[2/20]" in shown
+
+
+def test_live_cap_blocks_word_21_and_prints_message_once():
+    words = " ".join(f"w{i}" for i in range(25))
+    text, shown = feed(words + "\r")
+    assert text.split() == [f"w{i}" for i in range(20)]
+    assert shown.count(D.CAP_MESSAGE) == 1
+    assert "[20/20]" in shown and "[21/20]" not in shown
+
+
+def test_live_cap_message_when_20th_word_is_finished():
+    _, shown = feed(" ".join(["w"] * 20) + " \r")
+    assert D.CAP_MESSAGE in shown
+
+
+def test_live_20th_word_can_be_completed():
+    text, _ = feed(" ".join(["w"] * 19) + " harbor\r")
+    assert text.split()[-1] == "harbor" and len(text.split()) == 20
+
+
+def test_live_backspace_reopens_cap():
+    s = " ".join(["w"] * 20) + " x"          # cap message on the space; x is blocked
+    text, shown = feed(s + "\x7f\x7fq z\r")   # remove space and w20, type q, then z is blocked
+    assert text.split() == ["w"] * 19 + ["q"]
+    assert shown.count(D.CAP_MESSAGE) == 2
+
+
+def test_live_backspace_edits():
+    text, _ = feed("helx\x7flo\r")
+    assert text == "hello"
+
+
+def test_live_enter_on_empty_is_ignored():
+    text, _ = feed("\r  \rhi\r")
+    assert text == "hi"
+
+
+def test_live_ctrl_c_and_eof():
+    with pytest.raises(KeyboardInterrupt):
+        feed("ab\x03")
+    with pytest.raises(EOFError):
+        feed("ab")                        # stream ends without Enter
+    with pytest.raises(EOFError):
+        feed("\x04")
+
+
+def test_live_escape_sequences_dropped():
+    text, _ = feed("ab\x1b[Dc\r")
+    assert text == "abc"
+
+
+def test_live_tab_is_a_space_and_counts_like_check_text():
+    text, shown = feed("a\tb  c\r")
+    assert D.check_text(text) == "a b c" and "[3/20]" in shown
+
+
+def test_live_cap_in_a_real_pseudo_terminal():
+    """read_sentence on a real pty (cbreak mode): 25 pasted words -> 20 kept, message once."""
+    import pty
+    import select
+    import subprocess
+    import sys
+    import time
+    master, slave = pty.openpty()
+    code = ("import sys; from vibrations import demo as D; "
+            "t = D.read_sentence(sys.stdin, sys.stdout); print('RESULT=' + repr(t))")
+    p = subprocess.Popen([sys.executable, "-c", code], stdin=slave, stdout=slave, stderr=slave,
+                         close_fds=True)
+    os.close(slave)
+    out, sent, deadline = b"", False, time.time() + 60
+    try:
+        while time.time() < deadline and b"RESULT=" not in out:
+            r, _, _ = select.select([master], [], [], 0.2)
+            if r:
+                try:
+                    chunk = os.read(master, 4096)
+                except OSError:
+                    break
+                out += chunk
+            if not sent and b"[0/20]" in out:
+                os.write(master, (" ".join(f"w{i}" for i in range(25)) + "\r").encode())
+                sent = True
+        while time.time() < deadline and not out.rstrip().endswith(b"'"):
+            r, _, _ = select.select([master], [], [], 0.2)
+            if not r:
+                break
+            out += os.read(master, 4096)
+    finally:
+        p.wait(timeout=10)
+        os.close(master)
+    text = out.decode()
+    result = text.split("RESULT=", 1)[1].strip()
+    assert result == repr(" ".join(f"w{i}" for i in range(20)))
+    assert text.count(D.CAP_MESSAGE) == 1 and "[21/20]" not in text
+
+
+# ---------------------------------------------------------------- piped input
+class NotATTY(io.StringIO):
+    def isatty(self):
+        return False
+
+
+def test_piped_line_accepted():
+    assert D.read_sentence(NotATTY("one two three\n"), io.StringIO()) == "one two three"
+
+
+def test_piped_line_over_20_refused():
+    with pytest.raises(S.TextRejected, match="limit is 20"):
+        D.read_sentence(NotATTY(" ".join(["w"] * 21) + "\n"), io.StringIO())
+
+
+def test_piped_empty_refused():
+    with pytest.raises(S.TextRejected):
+        D.read_sentence(NotATTY(""), io.StringIO())
+
+
+# ---------------------------------------------------------------- preflight (before the prompt)
+def test_preflight_reads_calibration(env):
+    p = prep(env)
+    assert p.surface == SURFACE
+    assert p.frozen_sha == W.sha256_file(os.path.join(env["cal"], "frozen_h.npz"))
+    assert p.frozen_sc_sha == W.sha256_file(os.path.join(env["cal"], "frozen_h_sc.npz"))
+    assert p.audio_state["device"] == "MacBook Air Speakers"
+    assert not any(c[0] in ("play", "set_volume", "capture") for c in env["calls"])
+
+
+def test_preflight_whisper_missing(env):
+    from vibrations import transcribe as T
+
+    def missing():
+        raise T.WhisperMissing("missing models/ggml-large-v3.bin")
+    with pytest.raises(D.DemoRefused, match="ggml-large-v3"):
+        D.preflight(env["cal"], env["hw"], whisper_check=missing)
+
+
+@pytest.mark.parametrize("change", ["no_sc", "status", "kind", "volume", "peak", "no_manifest"])
+def test_preflight_refuses_bad_calibration(tmp_path, forbid_prereg_and_gates, change):
+    kw = {"no_sc": dict(sc=False), "status": dict(status="incomplete"),
+          "kind": dict(kind="real"), "volume": dict(volume=56), "peak": dict(peak=0.5),
+          "no_manifest": {}}[change]
+    cal = make_cal(tmp_path, **kw)
+    if change == "no_manifest":
+        os.remove(os.path.join(cal, "manifest.json"))
+    hw, _ = fake_hw(Clock(), [])
+    try:
+        with pytest.raises(D.DemoRefused):
+            D.preflight(cal, hw, whisper_check=lambda: None)
+    finally:
+        os.chmod(Path(cal) / "prereg.json", stat.S_IRUSR | stat.S_IWUSR)
+
+
+def test_preflight_refuses_missing_dir(tmp_path):
+    hw, _ = fake_hw(Clock(), [])
+    with pytest.raises(D.DemoRefused):
+        D.preflight(str(tmp_path / "nope"), hw, whisper_check=lambda: None)
+
+
+@pytest.mark.parametrize("state, exc", [
+    ({"device": "AirPods", "transport": "Bluetooth", "volume": 40, "muted": False}, tr.WrongOutputDevice),
+    ({"device": "MacBook Air Speakers", "transport": "Built-in", "volume": 40, "muted": True}, tr.OutputMuted),
+    ({"device": "MacBook Air Speakers", "transport": "Built-in", "volume": None, "muted": False}, tr.VolumeUnreadable),
+])
+def test_preflight_refuses_speakers_or_volume(tmp_path, forbid_prereg_and_gates, state, exc):
+    cal = make_cal(tmp_path)
+    calls = []
+    hw, _ = fake_hw(Clock(), calls, state=state)
+    try:
+        with pytest.raises(exc):
+            D.preflight(cal, hw, whisper_check=lambda: None)
+    finally:
+        os.chmod(Path(cal) / "prereg.json", stat.S_IRUSR | stat.S_IWUSR)
+    assert not any(c[0] in ("play", "set_volume") for c in calls)
+
+
+def test_preflight_refuses_missing_sensor(env):
+    env["hw"].imu_available = lambda: False
+    with pytest.raises(tr.SensorMissing):
+        prep(env)
+
+
+def test_consent_lines_show_surface_and_warning(env):
+    text = "\n".join(D.consent_lines(prep(env), silent=False))
+    assert SURFACE in text and "untouched" in text and "Enter" in text
+    assert D.LABEL in text and "--silent" in text
+
+
+# ---------------------------------------------------------------- run_demo
+def test_run_demo_writes_only_demo_folder(env):
+    out, tools, _ = run(env)
+    rd = Path(out["run_dir"])
+    assert rd.resolve().parent == (env["tmp"] / "runs" / "demo").resolve()
+    for f in ("source.wav", "slowed.wav", "played.wav", "sensor.csv", "manifest.json",
+              "transcript.txt"):
+        assert (rd / f).exists(), f
+    recon = sorted(p.name for p in (rd / "recon").iterdir())
+    assert "demo_z_mageq_sc.wav" in recon and all(n.startswith("demo_") for n in recon)
+    assert not (env["tmp"] / "cache").exists()
+    assert not (env["tmp"] / "runs" / "loopback").exists()
+
+
+def test_manifest_contents(env):
+    out, _, _ = run(env)
+    rd = out["run_dir"]
+    m = RN.read_manifest(rd)
+    assert m["kind"] == "demo" and m["status"] == RN.STATUS_COMPLETE
+    assert m["data_label"] == D.LABEL
+    assert m["text"] == TEXT and m["factor"] == 40 and m["wpm"] == 170
+    for k in ("source", "slowed", "played"):
+        e = m["wavs"][k]
+        assert e["sha256"] == S.sha256_file(os.path.join(rd, e["path"]))
+    cal = m["calibration"]
+    assert cal["surface"] == SURFACE and cal["dir"] == env["cal"]
+    assert cal["frozen_h_sha256"] == W.sha256_file(os.path.join(env["cal"], "frozen_h.npz"))
+    assert cal["frozen_h_sc_sha256"] == W.sha256_file(os.path.join(env["cal"], "frozen_h_sc.npz"))
+    assert m["transcript"]["text"] == TEXT and m["transcript"]["vad"] is True
+    assert m["wer"]["own_norm"] == 0.0 and m["wer"]["own_raw"] == 0.0
+    assert m["primary"] == "z_mageq_sc" and m["microphone"] == "not used"
+    assert m["shift_params"] == S.ShiftParams().record()
+    assert m["silent_control"] is None
+    assert m["audio_used"]["volume"] == 100
+
+
+def test_transcript_txt_is_labelled_and_raw(env):
+    tools = FakeTools({"demo": "  Copper kites, drift!  ", "silent": ""})
+    out, _, _ = run(env, tools=tools)
+    lines = (Path(out["run_dir"]) / "transcript.txt").read_text().splitlines()
+    assert D.LABEL in lines[0]
+    assert lines[-1] == "Copper kites, drift!"     # whisper output, only outer whitespace removed
+
+
+def test_played_audio_is_40x_and_same_shift(env):
+    out, _, _ = run(env)
+    rd = Path(out["run_dir"])
+    src, slo, pla = (sf.info(str(rd / f)) for f in ("source.wav", "slowed.wav", "played.wav"))
+    assert src.samplerate == slo.samplerate == pla.samplerate == 16000
+    assert slo.frames == 40 * src.frames and pla.frames == slo.frames
+    x, _ = sf.read(str(rd / "slowed.wav"))
+    p = S.ShiftParams()
+    lo, hi = p.slowed_band()
+    ref = S.make_played(x, p.s_hz(), lo, hi)
+    y, _ = sf.read(str(rd / "played.wav"))
+    assert np.allclose(y, ref.astype(np.float32), atol=1e-6)
+
+
+def test_capture_sequence_volume_baseline_tail_not_shortened(env):
+    out, _, _ = run(env)
+    calls = env["calls"]
+    kinds = [c[0] for c in calls]
+    assert kinds.count("play") == 1 and kinds.count("capture") == 1
+    assert ("set_volume", 100) in calls and calls[-1] == ("set_volume", 40)   # restored
+    sleeps = [c[1] for c in calls if c[0] == "sleep"]
+    assert sleeps.count(1.0) == 3            # 3 s hands-off countdown, as controlled._one_run
+    assert 5.0 in sleeps and 3.0 in sleeps   # baseline and tail
+    play_i = kinds.index("play")
+    assert ("sleep", 5.0) in calls[:play_i] and ("sleep", 3.0) in calls[play_i:]
+    assert calls[play_i][1] == os.path.join(out["run_dir"], "played.wav")
+    m = RN.read_manifest(out["run_dir"])
+    assert m["sensor"]["marks"]["play_end"] > m["sensor"]["marks"]["play_start"] > 0
+
+
+def test_whisper_reads_only_recon_files_with_vad(env):
+    out, tools, _ = run(env)
+    ins = tools.whisper_inputs()
+    assert ins == [os.path.join(out["run_dir"], "recon", "demo_z_mageq_sc.wav")]
+    wc = [c for c in tools.calls if os.path.basename(c[0]) == "whisper-cli"][0]
+    assert "--vad" in wc
+
+
+def test_silent_off_by_default(env):
+    out, _, lines = run(env)
+    assert out["silent"] is None
+    assert not (Path(out["run_dir"]) / "silent").exists()
+    assert any("[5/5]" in l for l in lines) and not any("/8]" in l for l in lines)
+
+
+def test_silent_on_adds_a_no_play_capture(env):
+    out, tools, lines = run(env, silent=True)
+    kinds = [c[0] for c in env["calls"]]
+    assert kinds.count("capture") == 2 and kinds.count("play") == 1
+    sd = Path(out["run_dir"]) / "silent"
+    m = RN.read_manifest(str(sd))
+    assert m["kind"] == "demo" and m["data_label"] == D.LABEL and m["played"] is False
+    assert (sd / "sensor.csv").exists() and (sd / "recon" / "silent_z_mageq_sc.wav").exists()
+    played_s = sf.info(os.path.join(out["run_dir"], "played.wav")).duration
+    assert ("sleep", played_s) in env["calls"]     # waits the played length, no play call
+    main = RN.read_manifest(out["run_dir"])
+    assert main["silent_control"]["words"] == 0 and main["silent_control"]["transcript"] == ""
+    assert any("[8/8]" in l for l in lines)
+    assert os.path.join(str(sd), "recon", "silent_z_mageq_sc.wav") in tools.whisper_inputs()
+
+
+def test_estimate_printed_and_formula(env):
+    _, _, lines = run(env)
+    assert any("Estimated total" in l for l in lines)
+    one = D.estimate_total_s(292.0, silent=False)
+    assert one == pytest.approx(D.FIXED_PER_CAPTURE_S + 292.0 + D.RECON_EST_S + D.TRANSCRIBE_EST_S)
+    assert D.estimate_total_s(292.0, silent=True) == pytest.approx(2 * one)
+
+
+def test_progress_line_per_stage(env):
+    _, _, lines = run(env)
+    for i in range(1, 6):
+        assert any(l.startswith(f"[{i}/5]") for l in lines), i
+    assert any("baseline 5 s" in l for l in lines) and any("tail 3 s" in l for l in lines)
+    assert any("playing" in l for l in lines)
+
+
+def test_labels_everywhere(env):
+    out, _, lines = run(env)
+    assert any(D.LABEL in l for l in lines)
+    assert out["label"] == D.LABEL
+
+
+def test_rechecks_speakers_before_play(env):
+    p = prep(env)
+    env["st"]["muted"] = True                 # changed after the prompt
+    with pytest.raises(tr.OutputMuted):
+        D.run_demo(p, TEXT, hw=env["hw"], run=FakeTools(), log=lambda s: None)
+    assert not any(c[0] in ("play", "capture") for c in env["calls"])
+
+
+def test_ctrl_c_during_play_restores_volume_and_saves(tmp_path, monkeypatch, forbid_prereg_and_gates):
+    monkeypatch.chdir(tmp_path)
+    cal = make_cal(tmp_path)
+    clock, calls = Clock(), []
+
+    def interrupt(path):
+        clock.now += 2.0
+        raise KeyboardInterrupt
+    hw, _ = fake_hw(clock, calls, on_play=interrupt)
+    try:
+        p = D.preflight(cal, hw, whisper_check=lambda: None)
+        with pytest.raises(KeyboardInterrupt):
+            D.run_demo(p, TEXT, hw=hw, run=FakeTools(), log=lambda s: None)
+    finally:
+        os.chmod(Path(cal) / "prereg.json", stat.S_IRUSR | stat.S_IWUSR)
+    assert calls[-1] == ("set_volume", 40)
+    (rd,) = list((tmp_path / "runs" / "demo").iterdir())
+    m = RN.read_manifest(str(rd))
+    assert m["status"] == RN.STATUS_INCOMPLETE and (rd / "sensor.csv").exists()
+
+
+def test_changed_h_file_refuses_reconstruction(tmp_path, monkeypatch, forbid_prereg_and_gates):
+    monkeypatch.chdir(tmp_path)
+    cal = make_cal(tmp_path)
+    clock, calls = Clock(), []
+
+    def tamper(path):
+        p = os.path.join(cal, "frozen_h_sc.npz")
+        os.remove(p)
+        fh = frozen()
+        W.save_frozen_h(W.FrozenH(fh.f, fh.H * 2, fh.C, fh.Pnn_silent, [], [], "x"), p)
+    hw, _ = fake_hw(clock, calls, on_play=tamper)
+    tools = FakeTools()
+    try:
+        p = D.preflight(cal, hw, whisper_check=lambda: None)
+        with pytest.raises(D.DemoRefused, match="frozen_h_sc"):
+            D.run_demo(p, TEXT, hw=hw, run=tools, log=lambda s: None)
+    finally:
+        os.chmod(Path(cal) / "prereg.json", stat.S_IRUSR | stat.S_IWUSR)
+    assert tools.whisper_inputs() == []
+
+
+def test_demo_runs_never_count_as_previous_real_run(env, tmp_path):
+    out, _, _ = run(env)
+    root = tmp_path / "runs" / "demo"
+    slice_root = tmp_path / "slice"
+    slice_root.mkdir()
+    path, _, _ = RN.previous_real_run(str(root), str(slice_root))
+    assert path == str(slice_root)
+
+
+def test_over_long_text_refused_before_any_audio(env):
+    tools = FakeTools()
+    with pytest.raises(S.TextRejected):
+        D.run_demo(prep(env), " ".join(["w"] * 21), hw=env["hw"], run=tools, log=lambda s: None)
+    assert tools.calls == [] and not (env["tmp"] / "runs" / "demo").exists()
+
+
+# ---------------------------------------------------------------- dry run
+def test_dry_run_lines_play_nothing(env):
+    lines = D.dry_run_lines(env["cal"], TEXT, 170, silent=True,
+                            audio_state=lambda: dict(env["st"]), whisper_check=lambda: None)
+    text = "\n".join(lines)
+    assert "DRY RUN" in text and SURFACE in text and D.LABEL in text
+    assert "silent control: on" in text and "estimate" in text.lower()
+    assert env["calls"] == []
+
+
+# ---------------------------------------------------------------- no microphone
+def test_demo_module_has_no_audio_input():
+    hits = [h for h in scan(REPO, ("src/vibrations/forbidden_inputs.py",))
+            if h[0] in ("src/vibrations/demo.py", "scripts/loopback.py")]
+    assert hits == []
+    assert (REPO / "src/vibrations/demo.py").exists()
+
+
+# ---------------------------------------------------------------- CLI
+class Recorder:
+    def __init__(self, ret=None, exc=None):
+        self.calls, self.ret, self.exc = [], ret, exc
+
+    def __call__(self, *a, **k):
+        self.calls.append((a, k))
+        if self.exc:
+            raise self.exc
+        return self.ret
+
+
+class ExplodingStdin:
+    def isatty(self):
+        return False
+
+    def readline(self):
+        raise AssertionError("stdin must not be read")
+
+    read = readline
+
+
+def args(**kw):
+    base = dict(text=None, calibration_dir="cal", wpm=170, silent=False, dry_run=False)
+    base.update(kw)
+    return Namespace(**base)
+
+
+def test_cli_parses_demo(monkeypatch):
+    cli = load_cli()
+    rec = Recorder(ret=0)
+    monkeypatch.setattr(cli, "cmd_demo", rec)
+    monkeypatch.setattr("sys.argv", ["loopback.py", "demo", "--text", "hi there",
+                                     "--calibration-dir", "c", "--silent", "--dry-run"])
+    assert cli.main() == 0
+    a = rec.calls[0][0][0]
+    assert (a.text, a.calibration_dir, a.wpm, a.silent, a.dry_run) == ("hi there", "c", 170, True, True)
+    monkeypatch.setattr("sys.argv", ["loopback.py", "demo", "--calibration-dir", "c"])
+    cli.main()
+    a = rec.calls[1][0][0]
+    assert a.text is None and a.silent is False and a.dry_run is False
+
+
+def test_cli_over_long_text_exits_2_before_hardware(monkeypatch, capsys):
+    cli = load_cli()
+    hw = Recorder(exc=AssertionError("no Hardware"))
+    monkeypatch.setattr(cli.tr, "Hardware", hw)
+    rc = cli.cmd_demo(args(text=" ".join(["w"] * 21)), stdin=ExplodingStdin())
+    assert rc == 2 and hw.calls == [] and "limit is 20" in capsys.readouterr().err
+
+
+def test_cli_checks_fail_before_prompt(monkeypatch, capsys):
+    cli = load_cli()
+    monkeypatch.setattr(cli.tr, "Hardware", lambda: "hw")
+    monkeypatch.setattr(cli.D, "preflight", Recorder(exc=D.DemoRefused("no frozen_h_sc.npz")))
+    run_rec = Recorder()
+    monkeypatch.setattr(cli.D, "run_demo", run_rec)
+    rc = cli.cmd_demo(args(), stdin=ExplodingStdin())
+    assert rc == 3 and run_rec.calls == [] and "frozen_h_sc" in capsys.readouterr().err
+
+
+def test_cli_piped_over_long_refused(monkeypatch, capsys):
+    cli = load_cli()
+    order = []
+    monkeypatch.setattr(cli.tr, "Hardware", lambda: "hw")
+    monkeypatch.setattr(cli.D, "preflight", lambda *a, **k: order.append("preflight") or "prep")
+    monkeypatch.setattr(cli.D, "consent_lines", lambda *a, **k: ["surface: x"])
+    run_rec = Recorder()
+    monkeypatch.setattr(cli.D, "run_demo", run_rec)
+    rc = cli.cmd_demo(args(), stdin=NotATTY(" ".join(["w"] * 21) + "\n"))
+    assert rc == 2 and run_rec.calls == [] and order == ["preflight"]
+
+
+def test_cli_checks_then_prompt_then_run(monkeypatch, capsys):
+    cli = load_cli()
+    order = []
+    monkeypatch.setattr(cli.tr, "Hardware", lambda: "hw")
+    monkeypatch.setattr(cli.D, "preflight", lambda *a, **k: order.append("preflight") or "prep")
+    monkeypatch.setattr(cli.D, "consent_lines", lambda *a, **k: order.append("consent") or ["x"])
+
+    def fake_read(stdin, out, max_words=20):
+        order.append("read")
+        return "hello there"
+    monkeypatch.setattr(cli.D, "read_sentence", fake_read)
+
+    def fake_run(p, text, wpm, silent, hw, **k):
+        order.append(("run", p, text, wpm, silent, hw))
+        return {"run_dir": "runs/demo/x", "transcript": "hello there",
+                "wer": {"own_raw": 0.0, "own_norm": 0.0}, "silent": None, "label": D.LABEL}
+    monkeypatch.setattr(cli.D, "run_demo", fake_run)
+    rc = cli.cmd_demo(args(), stdin=NotATTY(""))
+    assert rc == 0
+    assert order == ["preflight", "consent", "read", ("run", "prep", "hello there", 170, False, "hw")]
+    out = capsys.readouterr().out
+    assert "hello there" in out and D.LABEL in out
+
+
+def test_cli_with_text_waits_for_enter(monkeypatch, capsys):
+    cli = load_cli()
+    monkeypatch.setattr(cli.tr, "Hardware", lambda: "hw")
+    monkeypatch.setattr(cli.D, "preflight", lambda *a, **k: "prep")
+    monkeypatch.setattr(cli.D, "consent_lines", lambda *a, **k: ["x"])
+    run_rec = Recorder(ret={"run_dir": "d", "transcript": "", "wer": {"own_raw": 1.0, "own_norm": 1.0},
+                            "silent": None, "label": D.LABEL})
+    monkeypatch.setattr(cli.D, "run_demo", run_rec)
+    rc = cli.cmd_demo(args(text="hello there"), stdin=NotATTY(""))     # no Enter: EOF
+    assert rc == 1 and run_rec.calls == []
+    rc = cli.cmd_demo(args(text="hello there"), stdin=NotATTY("\n"))
+    assert rc == 0 and run_rec.calls[0][0][1] == "hello there"
+
+
+def test_cli_dry_run_builds_no_hardware(monkeypatch, capsys):
+    cli = load_cli()
+    hw = Recorder(exc=AssertionError("no Hardware"))
+    monkeypatch.setattr(cli.tr, "Hardware", hw)
+    monkeypatch.setattr(cli.D, "dry_run_lines", lambda *a, **k: ["DRY RUN: plan"])
+    rc = cli.cmd_demo(args(dry_run=True, text="hi"), stdin=ExplodingStdin())
+    assert rc == 0 and hw.calls == [] and "DRY RUN" in capsys.readouterr().out

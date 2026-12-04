@@ -11,7 +11,7 @@ MANIFEST = "manifest.json"
 ROOT = "runs/loopback"
 SLICE_ROOT = "runs/slice"
 UNKNOWN = "unknown"
-KINDS = ("real", "simulated", "calibration")
+KINDS = ("real", "simulated", "calibration", "demo")   # demo: written under runs/demo/ only
 STATUS_COMPLETE, STATUS_INCOMPLETE, STATUS_INVALID = "complete", "incomplete", "invalid"
 SHIFT_NOTE = "derived from one sweep per amplitude"
 # Req 10.1 fields every finished real or simulated run manifest must contain.

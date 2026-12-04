@@ -5,7 +5,8 @@ Usage: Kiro runs `python3 scripts/hooks/guard_playback.py` with the tool call as
 Exit 2 (reason on stderr) blocks the call; exit 0 allows it.
 Blocks:
   - any shell call while runs/.capture_lock exists;
-  - `scripts/loopback.py calibrate`, `wiener-run` or `confirmatory-run` (any flags, any launcher);
+  - `scripts/loopback.py calibrate`, `wiener-run`, `confirmatory-run` or `demo` (any flags,
+    including --dry-run, any launcher);
   - a standalone --i-am-hands-off argument;
   - afplay or osascript at command position (after wrappers such as sudo, env, uv run, xargs, bash -c).
 Patterns are anchored to command position, so `grep afplay src/` and reading files pass.
@@ -21,7 +22,7 @@ import sys
 
 from hooklib import lock_path, project_root, read_payload, tool_input
 
-BLOCKED_SUBCOMMANDS = ("calibrate", "wiener-run", "confirmatory-run")
+BLOCKED_SUBCOMMANDS = ("calibrate", "wiener-run", "confirmatory-run", "demo")
 BLOCKED_PROGRAMS = ("afplay", "osascript")
 HANDS_OFF = "--i-am-hands-off"
 

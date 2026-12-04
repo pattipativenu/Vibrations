@@ -17,12 +17,21 @@ Usage:
       user only (requires --i-am-hands-off). Refuses a placeholder surface such as "<text>".
   uv run python scripts/loopback.py controlled --surface "..." --dry-run
       Prints the plan (gate, previous run, changed variables, device, files) and plays nothing.
+  uv run python scripts/loopback.py demo --calibration-dir <dir> [--text "<sentence>"] [--wpm 170]
+                                         [--silent] [--dry-run]
+      Demo, exploratory, not pre-registered. Run by the user only. Checks whisper.cpp, models,
+      calibration, speakers and volume first, then prompts for a sentence of at most 20 words
+      (live counter). Enter is the hands-off consent: it plays the sentence at 40x (minutes),
+      records the accelerometer and transcribes z_mageq_sc. Writes runs/demo/<ts>/ only.
+      --silent adds a silent control capture. --dry-run prints the plan and plays nothing.
 """
 import argparse
 import sys
 
 from vibrations import calibration as CAL
 from vibrations import controlled as C
+from vibrations import demo as D
+from vibrations import transcribe as T
 from vibrations import runs as RN
 from vibrations import source as S
 from vibrations import swcontrol as SW
@@ -300,6 +309,61 @@ def cmd_swcontrol(args) -> int:
     return 0
 
 
+def cmd_demo(args, stdin=None) -> int:
+    """Checks, then prompt, then run. Exit 0 done, 1 cancelled, 2 text refused, 3 checks
+    failed before the prompt, 4 aborted during the run, 130 interrupted during the run."""
+    stdin = stdin if stdin is not None else sys.stdin
+    if args.dry_run:
+        print("\n".join(D.dry_run_lines(args.calibration_dir, args.text, args.wpm, args.silent)))
+        return 0
+    text = None
+    if args.text is not None:
+        try:
+            text = D.check_text(args.text)
+        except S.TextRejected as e:
+            print(f"refused: {e}; nothing was played", file=sys.stderr)
+            return 2
+    try:
+        hw = tr.Hardware()
+        prep = D.preflight(args.calibration_dir, hw)
+    except (D.DemoRefused, tr.PreconditionError, tr.SensorMissing) as e:
+        print(f"REFUSED before the prompt: {type(e).__name__}: {e}", file=sys.stderr)
+        return 3
+    print("\n".join(D.consent_lines(prep, args.silent, text)))
+    try:
+        if text is None:
+            text = D.read_sentence(stdin, sys.stdout)
+        elif stdin.readline() == "":
+            raise EOFError("no Enter")
+    except S.TextRejected as e:
+        print(f"refused: {e}; nothing was played", file=sys.stderr)
+        return 2
+    except (KeyboardInterrupt, EOFError):
+        print("cancelled; nothing was played", file=sys.stderr)
+        return 1
+    try:
+        out = D.run_demo(prep, text, args.wpm, args.silent, hw)
+    except S.TextRejected as e:
+        print(f"refused: {e}; nothing was played", file=sys.stderr)
+        return 2
+    except (D.DemoRefused, T.WhisperMissing, tr.PreconditionError, tr.SensorMissing,
+            tr.SensorDataError) as e:
+        print(f"aborted: {type(e).__name__}: {e}", file=sys.stderr)
+        return 4
+    except KeyboardInterrupt:
+        print("interrupted: volume restored; the partial run is kept and marked incomplete",
+              file=sys.stderr)
+        return 130
+    print(f"\n[{out['label']}]")
+    print(f"typed:      {text}")
+    print(f"transcript: {out['transcript']!r}  (raw, {D.PRIMARY}, VAD on)")
+    print(f"WER raw {out['wer']['own_raw']:.3f}, normalized {out['wer']['own_norm']:.3f}")
+    if out.get("silent"):
+        print(f"silent control: {out['silent']['words']} words, {out['silent']['transcript']!r}")
+    print(f"run folder: {out['run_dir']}")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Loopback pipeline")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -328,7 +392,17 @@ def main() -> int:
                    help="required to start playback: confirms Do Not Disturb and hands off")
     p.add_argument("--dry-run", action="store_true",
                    help="print the plan and play nothing (no volume change, no Hardware)")
+    p = sub.add_parser("demo", help="demo, exploratory, not pre-registered; plays audio")
+    p.add_argument("--text", default=None, help=f"sentence of at most {D.MAX_WORDS} words; "
+                   "without it the sentence is typed at a prompt with a live word counter")
+    p.add_argument("--calibration-dir", required=True)
+    p.add_argument("--wpm", type=int, default=170)
+    p.add_argument("--silent", action="store_true", help="add a silent control capture")
+    p.add_argument("--dry-run", action="store_true",
+                   help="print the plan and play nothing (no volume change, no Hardware)")
     args = ap.parse_args()
+    if args.cmd == "demo":
+        return cmd_demo(args)
     if args.cmd == "confirmatory-precheck":
         return cmd_confirmatory_precheck(args)
     if args.cmd == "wiener-precheck":
