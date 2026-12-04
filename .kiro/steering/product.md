@@ -4,7 +4,7 @@
 
 ## Honest scope
 - This is a loopback self-test on one device. It does not show eavesdropping on live human speech.
-- Current status: a pilot at 40x (5 runs, 1 sentence rate) recovered no speech. See `docs/phase0/results.md`.
+- Current status: the 2026-12-02 pilot at 40x recovered no speech (`docs/phase0/results.md`). On 2026-12-03 one confirmatory session on held-out sentences, with magnitude-only equalization, gave "signal observed" under its pre-registered rules; one session on one device, not proof of a general method. See `docs/PROJECT.md`.
 - Never claim a result that was not measured. Compare against silent controls before claiming signal.
 
 ## Rules

@@ -74,20 +74,32 @@ the recorded sessions are in `docs/loopback/runbook_20261203.md`.
 | Wiener inverse run (A/B sentences) | coherence-gated Wiener inverse | no signal observed |
 | Confirmatory run (held-out C/D sentences) | magnitude-only equalization, sign-consistent \|H\| (`z_mageq_sc`) | **signal observed**; strong-signal tier true |
 
-Confirmatory transcripts (real captures): both silent runs were empty. C1 "The copper lanterns glowed
-beside Quiet Garden after the evening rain." (normalized WER 0.200), C2 "The lanterns glowed beside
-quiet gardens after the evening rain." (0.100), D "Three Silver Kites circled above distant river
-zones." (0.333). The sentences were "Copper lanterns glowed beside quiet gardens after the evening
-rain." and "Three silver kites circled above distant rivers at dawn." Report:
-`docs/loopback/confirmatory_20261203_report.md`.
+Confirmatory transcripts (real captures, primary `z_mageq_sc`). The played sentences were C "Copper
+lanterns glowed beside quiet gardens after the evening rain." and D "Three silver kites circled above
+distant rivers at dawn."
+
+| Capture | Transcript | Own normalized WER | Other-sentence normalized WER |
+|---|---|---|---|
+| silent1, silent2 | (empty, 0 VAD segments) | - | - |
+| C1 | "The copper lanterns glowed beside Quiet Garden after the evening rain." | 0.200 | 1.222 |
+| C2 | "The lanterns glowed beside quiet gardens after the evening rain." | 0.100 | 1.111 |
+| D | "Three Silver Kites circled above distant river zones." | 0.333 (weakest) | 1.000 |
+
+- C1/C2 repeat agreement (normalized WER between the two C transcripts, no threshold): 0.18.
+- D is the weakest capture: "rivers at dawn" came out as "river zones".
+- Strong-signal tier, defined before the run and reported beside the verdict without replacing it: own
+  normalized WER at or below 0.5 on at least two of C1, C2 and D. Here all three meet it.
+
+Report: `docs/loopback/confirmatory_20261203_report.md`.
 
 ## Limitations
 
 - One session, one MacBook Air M4, one placement (a bed, fan running). Bed, fan and placement were not
   varied. A pass supports but does not prove a general method.
 - The sign-consistency rule and the choice of `z_mageq_sc` as the primary were made after seeing the
-  earlier A/B data. They were fixed before any C/D data existed, and this is disclosed in the
-  preregistration.
+  earlier A/B data, including `z_mageq_sc` transcripts of the saved A/B captures (WER A1 0.625, A2 0.25,
+  B 0.0, from a separate read-only audit, not reproduced here). They were fixed before any C/D data
+  existed, and this is disclosed in the preregistration.
 - Alignment is supervised: the matched filter uses the known played WAV, which an unknown source would
   not provide.
 - 41 of 67 frequency bins hit the +20 dB equalizer cap, so most of the band is boosted, noise included.
@@ -98,6 +110,26 @@ rain." and "Three silver kites circled above distant rivers at dawn." Report:
   of 1.0 or more argue against pure guessing but do not rule it out.
 - This is a loopback self-test with the speaker inside the same laptop. It says nothing about recording
   people or external sound sources.
+
+## Maintenance
+
+The code and its tests are pinned (`uv.lock`), but three things outside the repo can change with time:
+
+- **A macOS update** can change sensor access, the output device name the playback check expects
+  ("MacBook Air Speakers"), or `say`. After an update, run `uv run pytest`, then the software-only
+  `confirmatory-precheck`, before any real run.
+- **The `say` voice.** Played WAVs are built from `say` and cached with their SHA-256. If the voice
+  changes and a WAV is rebuilt (for example after clearing `cache/`), its hash changes. If the C/D WAV
+  hashes change, rerun `confirmatory-precheck` before calibrating; the confirmatory preregistration
+  records those hashes.
+- **The sensor patch.** Sensor access depends on `macimu==0.2.0` and the in-process `geteuid` patch
+  described above. It is UNVERIFIED on other macOS versions. If capture fails, check sensor access with
+  `scripts/phase0a_open_test.py` first.
+
+Also: do not edit `wiener.py`, `wiener_precheck.py`, `reconstruct.py`, `mageq.py`, `signcons.py` or
+`confirmatory.py` between a precheck and a real run, because the precheck records their hashes. The
+real runs need the local `runs/`, `cache/`, `models/` and `third_party/` folders, which git does not
+track, so back them up.
 
 ## Credits
 

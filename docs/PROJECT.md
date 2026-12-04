@@ -26,8 +26,11 @@ Scope: loopback self-test on one MacBook Air M4 (Mac16,13, macOS 26.7.4). Not ea
    "Thank you." on silent controls too (hallucination).
 
 ## Verdict so far
-No speech signal recovered at 40x on this device. Not yet tested: smaller slow-down factor, equalization,
-external speaker, different volume/placement.
+- 2026-12-02 pilot (items 1-6 above): no speech signal recovered at 40x.
+- 2026-12-03, pre-registered verdicts: the controlled 40x run and the Wiener inverse run, both "no signal
+  observed"; the confirmatory held-out session with magnitude-only equalization (`z_mageq_sc`), "signal
+  observed", with the caveats in its section below. One session on one device; not proof of a general method.
+- Not yet tested: a smaller slow-down factor, an external speaker, another volume, another placement.
 
 ## Decisions
 - Option 1 for sensor access: patch geteuid in-process, no sudo. Replace with an own reader only if time allows.
@@ -54,10 +57,14 @@ external speaker, different volume/placement.
 
 ## Deadline and spec status
 - Deadline: Dec 4, 2026, 2:00 PM PT.
-- `phase0-feasibility`: implemented (tasks 1-7; optional property tests skipped, `hypothesis`
-  not approved). Tone sweep at 0.9 and 0.3 done; report in `docs/phase0/tone_sweep_report.md`.
-  The thin slice with controls is still the only pass/fail test. 153 tests pass.
-- `loopback-pipeline` and `replay-dashboard`: not started.
+- `phase0-feasibility`: implemented (tasks 1-7). The optional property tests were added later with
+  `hypothesis` (`082a872`). Tone sweep at 0.9 and 0.3 done; report in `docs/phase0/tone_sweep_report.md`.
+- `loopback-pipeline`: implemented (tasks 1-7, commits `5031a96` to `534da38`); its controlled 40x run is
+  `runs/loopback/20261203_123258_703669_controlled_summary`.
+- `wiener-inverse-run`: implemented (tasks 1-10 and Amendment 10A); only checkpoint 5a.4 is open.
+- `replay-dashboard`: no spec exists; not started.
+- Pass/fail now comes from each session's pre-registered signal rules, not from the thin slice.
+- Tests: `uv run pytest` exit 0, 691 passed, 0 skipped (commit `98ef771`, 2026-12-03).
 
 ## wiener-inverse-run (2026-12-03)
 One new variable: z reconstruction by a coherence-gated Wiener inverse, H from a separate chirp calibration.
