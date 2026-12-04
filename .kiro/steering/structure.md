@@ -26,6 +26,17 @@ plan, report). `controlled` gained an optional `recon_fn`. CLI: `scripts/loopbac
 `wiener-precheck`, `calibrate`, `freeze`, `wiener-run`. Do not edit `wiener.py`, `wiener_precheck.py`
 or `reconstruct.py` after a saved precheck pass: their SHA-256 are recorded in it, and an edit makes
 `precheck_ok` false until the precheck is rerun as a new attempt.
+
+## Module added for the demo (`src/vibrations/demo.py`)
+`demo` (exploratory, kind "demo"): writes `runs/demo/<ts>/` only, never `runs/loopback/` or `cache/loopback/`,
+reads `frozen_h.npz` and `frozen_h_sc.npz` read-only, and uses no gate, precheck or prereg. CLI:
+`scripts/loopback.py demo` with `--calibration-dir`, `--text`, `--wpm`, `--silent`, `--live`, `--live-view`
+and `--dry-run`. It plays audio, so only the user runs it; `guard_playback.py` blocks it, including
+`--dry-run`. `source.check_text` and `make_source` take a `max_words` parameter (demo limit 20; the pipeline
+`MAX_WORDS` stays 12). `runs.KINDS` gains "demo". The `--live` display sits in `# LIVE-DISPLAY BEGIN` and
+`# LIVE-DISPLAY END` blocks in `demo.py`, `scripts/loopback.py` and `tests/test_demo.py`, so it can be found
+and removed.
+
 ## Rules
 - Extend existing modules. Do not create duplicates of a module or script.
 - Port working logic from `scripts/slice.py` into `src/vibrations/` instead of rewriting it in a second place.

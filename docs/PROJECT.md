@@ -64,7 +64,7 @@ Scope: loopback self-test on one MacBook Air M4 (Mac16,13, macOS 26.7.4). Not ea
 - `wiener-inverse-run`: implemented (tasks 1-10 and Amendment 10A); only checkpoint 5a.4 is open.
 - `replay-dashboard`: no spec exists; not started.
 - Pass/fail now comes from each session's pre-registered signal rules, not from the thin slice.
-- Tests: `uv run pytest` exit 0, 691 passed, 0 skipped (commit `98ef771`, 2026-12-03).
+- Tests: `uv run pytest` exit 0, 791 passed, 0 skipped (commit `5564c10`, 2026-12-04).
 
 ## wiener-inverse-run (2026-12-03)
 One new variable: z reconstruction by a coherence-gated Wiener inverse, H from a separate chirp calibration.
@@ -140,3 +140,26 @@ verdict "no signal observed", unchanged by this work). Spec: `.kiro/specs/wiener
 - Code follow-ups after the run (not part of the measured session): the per-capture live log line now shows
   the primary axis (it printed the gated Wiener z, which was empty, during this run); the A/B precheck tests
   build their WAVs in a temporary cache.
+
+## Demo runs (2026-12-04, exploratory)
+Not pre-registered; the demo never changes a verdict, and the prior verdicts above are unchanged. The `demo`
+subcommand (commit `e3e2ec9`) takes a typed sentence of at most 20 words through the same 40x chain, primary
+`z_mageq_sc`, VAD on. It writes `runs/demo/<ts>/` (kind "demo") and reads a calibration folder read-only.
+The opt-in `--live` display (commit `5564c10`) is display only, post-hoc and exploratory. The full table is
+in README "Demo results (2026-12-04)".
+- All four runs: calibration `runs/loopback/20261203_192909_411943_calibration`; bed, lid open, fan running;
+  no silent control in any run.
+- `20261204_180509_221217`: "Orange tigers sleep quietly" -> "Try to be quiet.", normalized WER 1.000 (the
+  first run failed).
+- `20261204_195311_970405`: "Vibration transcribes sound waves without a microphone or audio file." ->
+  "Vibration transcribed sound waves without a microphone or audio file.", WER 0.100.
+- `20261204_231339_887046` (no `--live`) and `20261204_231856_603043` (`--live`): the same 14-word sentence,
+  the same transcript "Electric back into the flies and mosquitoes. I need to charge it frequently.",
+  WER 0.214 (raw 0.286).
+- Runs 3 and 4: samples 135,457 and 135,467; gaps over 1.5x the median interval 2 and 2 (1 inside playback in
+  each); 200-380 Hz noise during playback 0.0028 mg in both. In-band z SNR +9.8 dB without `--live` and
+  +5.1 dB with it: cause UNKNOWN (single pair, not repeated; the baseline in-band z noise also differed,
+  0.0038 and 0.0059 mg).
+- Matched-filter sign, runs 1 to 4: -0.674, +0.755, +0.666, -0.680. Cause UNKNOWN.
+- The live display's own figures for run 4 (614 frames, slowest frame 46.1 ms) were printed only and are not
+  saved.
