@@ -1,5 +1,9 @@
 # Vibrations
 
+**Category: Kiroween, Frankenstein.** One pipeline joining the MacBook accelerometer, the speaker, macOS `say`, a matched filter and whisper.cpp.
+
+**Built during the hackathon:** the whole repository. The git history starts with `ac540b7` on 2026-12-02. The new use case is a pre-registered loopback test of whether speech survives a trip through the MacBook accelerometer.
+
 Terminal-only research project: does speech survive a loopback through a MacBook's built-in accelerometer? Typed text goes through `say`, is slowed by resampling, plays through the built-in speakers, and the accelerometer records the chassis motion. The motion is rebuilt into audio and transcribed locally with whisper.cpp.
 
 Scope: a loopback self-test on one MacBook Air (Apple M4, Mac16,13, macOS 26.7.4). It does not show eavesdropping on live speech. The microphone is never used. Results are summarised under "Results (2026-12-03)" below; the full record is `docs/PROJECT.md`.
@@ -24,7 +28,19 @@ uv sync
 uv run pytest
 ```
 
-whisper.cpp v1.9.6 is built from source in `third_party/` and models go in `models/` (both git-ignored). See `docs/PROJECT.md`.
+Python 3.12 or newer, managed with [uv](https://docs.astral.sh/uv/). Dependencies (`pyproject.toml`, pinned in `uv.lock`): `macimu==0.2.0`, `numpy`, `scipy`, `soundfile`, `jiwer`; dev: `pytest`.
+
+### whisper.cpp and models
+
+`third_party/` and `models/` are git-ignored, so a fresh clone has neither. The scripts expect these paths:
+
+| What | Path |
+|---|---|
+| whisper.cpp v1.9.6, built from source (cmake run via `uvx`, Metal on) | `third_party/whisper.cpp/build/bin/whisper-cli` |
+| Speech model, `ggml-large-v3` (3,095,033,483 bytes) | `models/ggml-large-v3.bin` |
+| VAD model, `ggml-silero-v5.1.2` (885,098 bytes) | `models/ggml-silero-v5.1.2.bin` |
+
+**The exact clone, cmake and model-download commands are not recorded in this repository.** `docs/PROJECT.md` states only the facts above. Build whisper.cpp v1.9.6 and fetch the two models yourself so the files land at those paths, then check them with a smoke test on `say` audio. Whisper is called with `--vad -vm <vad> -bs 5 -bo 5 -l en -nt -f <wav>` (`src/vibrations/transcribe.py`).
 
 ## Tone sweep (diagnostic)
 
@@ -118,8 +134,10 @@ The code and its tests are pinned (`uv.lock`), but three things outside the repo
 - **A macOS update** can change sensor access, the output device name the playback check expects
   ("MacBook Air Speakers"), or `say`. After an update, run `uv run pytest`, then the software-only
   `confirmatory-precheck`, before any real run.
-- **The `say` voice.** Played WAVs are built from `say` and cached with their SHA-256. If the voice
-  changes and a WAV is rebuilt (for example after clearing `cache/`), its hash changes. If the C/D WAV
+- **The `say` voice and rebuilt WAVs.** Played WAVs are built from `say` and cached with their SHA-256.
+  A rebuild in a later second (for example after clearing `cache/`) changes the hash, even with the
+  same voice and identical samples: libsndfile 1.2.2 writes a PEAK chunk with a Unix timestamp in seconds into float
+  WAVs (measured on this device, 2026-12-04). A changed voice also changes the samples. If the C/D WAV
   hashes change, rerun `confirmatory-precheck` before calibrating; the confirmatory preregistration
   records those hashes.
 - **The sensor patch.** Sensor access depends on `macimu==0.2.0` and the in-process `geteuid` patch
@@ -131,9 +149,31 @@ Also: do not edit `wiener.py`, `wiener_precheck.py`, `reconstruct.py`, `mageq.py
 real runs need the local `runs/`, `cache/`, `models/` and `third_party/` folders, which git does not
 track, so back them up.
 
+## Built with Kiro
+
+Everything below is in `.kiro/` (30 tracked files). The evidence for each item, with commits and log lines, is in [`docs/kiro_features.md`](docs/kiro_features.md); hook details are in `docs/hooks.md`.
+
+**Specs** (`.kiro/specs/`, 5):
+
+| Spec | Contents |
+|---|---|
+| `phase0-feasibility` | requirements, design, tasks |
+| `loopback-pipeline` | requirements, design, tasks |
+| `wiener-inverse-run` | requirements, design, tasks |
+| `controlled-playback-guard-fix` | a **bugfix spec**: `bugfix.md`, design, tasks (no `requirements.md`) |
+| `probe-experiments` | **`requirements.md` only**, a draft with no design or tasks |
+
+**Hooks** (`.kiro/hooks/`, 8, scripts in `scripts/hooks/`, 167 tests that feed fake JSON and run no real command). Credited only as far as `docs/kiro_features.md` shows:
+- `audit-commands` and `audit-prompts` wrote local logs under `runs/audit/`, which is git-ignored, so the logs are not in the repo.
+- `guard-playback` and `guard-frozen-files` have tests; they write no log, so no repo file records a live block.
+- `load-project-context` and `restore-rules-after-compaction` are not credited beyond their tests.
+- `snapshot-tasks-before-compaction` and `test-after-task` never fired; their output files do not exist.
+
+**Steering** (`.kiro/steering/`, 4 workspace files): `product.md`, `tech.md`, `structure.md`, `safety-rules.md`. Steering is guidance to the agent. The repo shows the rules and the code that matches them, not how the agent used them.
+
 ## Credits
 
-Accelerometer access uses [macimu / apple-silicon-accelerometer](https://github.com/olvvier/apple-silicon-accelerometer) by olvvier (MIT).
+Accelerometer access uses [macimu / apple-silicon-accelerometer](https://github.com/olvvier/apple-silicon-accelerometer) by olvvier (MIT). The loopback test, signal processing, pre-registered analysis and everything else in this repo are this project's own work.
 
 ## License
 
