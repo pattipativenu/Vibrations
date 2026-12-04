@@ -1,6 +1,7 @@
 """Tests for vibrations.source (loopback-pipeline task 1). No audio is played."""
 import math
 import os
+import time
 
 import numpy as np
 import pytest
@@ -141,12 +142,24 @@ def test_played_cache_key_includes_s_and_checks_hash(tmp_path):
     p3, _, s3 = S.cached_played("a b c", 170, S.ShiftParams(f_lo=100.0), cache_dir=str(tmp_path),
                                 run=run)
     assert p3 != p1 and s3 != s1
+    original, _ = sf.read(p1, dtype="float32")
     # tamper: one changed byte forces regeneration
     with open(p1, "r+b") as f:
         f.seek(-4, os.SEEK_END)
         f.write(b"\x00\x00\x80\x3f")
+    tampered = S.sha256_file(p1)
+    # libsndfile stamps FLOAT WAVs with a PEAK chunk holding a Unix time in seconds, so a
+    # rebuild in a later second has new bytes. Cross a second boundary on purpose.
+    time.sleep(1.05)
     p4, h4, _ = S.cached_played("a b c", 170, cache_dir=str(tmp_path), run=run)
-    assert h4 == h1 and S.sha256_file(p4) == h1
+    # Guaranteed: same path, tampered file replaced, recorded hash matches the new file,
+    # and the samples are identical. Byte identity across rebuilds is not guaranteed.
+    assert p4 == p1 and S.sha256_file(p4) == h4 != tampered
+    assert S._load_index(str(tmp_path))[os.path.basename(p4)[:-4]]["sha256"] == h4
+    rebuilt, _ = sf.read(p4, dtype="float32")
+    assert np.array_equal(rebuilt, original)
+    # the rebuilt entry is reused as-is
+    assert S.cached_played("a b c", 170, cache_dir=str(tmp_path), run=run)[:2] == (p4, h4)
 
 
 def test_runtime_estimate():
