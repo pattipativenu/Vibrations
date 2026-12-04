@@ -215,6 +215,8 @@ Other measurements from that pair:
 | In-band z SNR (playback power against the mean baseline and tail noise power) | +9.8 dB | +5.1 dB |
 | Alignment correlation sign (z-score) | +0.666 (13.2) | -0.680 (15.3) |
 
+These figures were computed from each run's `sensor.csv` and are not stored in the run folders.
+
 Caveats for the demo results:
 
 - No silent control in any run. Whisper's language model may complete words from context, and these runs
